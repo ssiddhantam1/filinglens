@@ -40,6 +40,9 @@ def test_results_become_web_evidence_with_their_address():
         "http://192.168.1.1/",
         "https://user:pw@example.com/",
         "http://printer.local/",
+        "http://127.1/",
+        "http://0x7f.1/",
+        "http://localhost./",
         "",
     ],
 )

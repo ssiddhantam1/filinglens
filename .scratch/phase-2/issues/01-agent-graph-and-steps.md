@@ -7,5 +7,5 @@
 **Status:** ready-for-agent
 
 - [ ] Events: step, generating, done, error
-- [ ] Agent can be turned off by config (the Baseline)
+- [ ] Agent can be turned off by config (the plain path)
 - [ ] The UI step list follows step events

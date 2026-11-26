@@ -9,7 +9,7 @@ An analyst asks a Question and an agent picks where to look (Filings, SEC financ
 - The Number check normalises units and parentheses, with a tolerance of half the last shown digit. A mismatch retries the Answer once, then shows an "unverified figure" flag.
 - Step events are emitted from one place over typed SSE.
 - Context sent to a model stays near 4K tokens per call; Groq free limits are tight.
-- Every agent feature must beat the plain hybrid Baseline on evals, so the plain path stays available by config.
+- Every agent feature must beat the plain hybrid path on evals, so that path stays available by config.
 
 Out of scope: fetching web page text, spreadsheet uploads, conversation memory, auth, history, CI, Docker Compose.
 

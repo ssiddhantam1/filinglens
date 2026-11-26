@@ -91,7 +91,7 @@ describe("Filings", () => {
 });
 
 describe("Questions", () => {
-  const checked = { figures: [], unsupported: [], skipped: [] };
+  const checked = { figures: [], unsupported: [], uncited: false, skipped: [] };
   const answer =
     event("step", { step: "search", message: "Searching your Filings" }) +
     event("step", { step: "write", message: "Writing the answer from 3 pieces of evidence" }) +
@@ -152,6 +152,7 @@ describe("Questions", () => {
           { text: "1,450", status: "verified" },
         ],
         unsupported: ["Tariffs caused it."],
+        uncited: true,
         skipped: ["web"],
       }),
     });
@@ -168,6 +169,7 @@ describe("Questions", () => {
       "Unverified figure: 1,540",
       "From the web, not verified: $9 billion",
       "Not supported by the evidence: Tariffs caused it.",
+      "The answer cites no evidence.",
       "The web could not be searched.",
     ]);
   });

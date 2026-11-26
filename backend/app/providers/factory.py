@@ -21,7 +21,7 @@ class Providers:
     web: WebSearcher
 
 
-# "answer" is the Baseline's model call and keeps its settings. The others are the agent's.
+# "answer" is the plain path's model call and keeps its settings. The others are the agent's.
 Task = Literal["answer", "sql", "small"]
 
 

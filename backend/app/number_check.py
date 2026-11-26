@@ -6,7 +6,7 @@ of its last shown digit. Web Evidence can support a figure but never verifies it
 
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from app.evidence import Evidence, FilingLocation
@@ -29,19 +29,27 @@ class _Number:
     percent: bool
     tolerance: float  # half of the last shown digit, before any scale
     start: int = 0
+    # From a table or a stated "(in millions)", where the printed digits may leave the unit off.
+    tabular: bool = False
 
 
 _SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
-_SCALES |= {"k": 1e3, "m": 1e6, "mn": 1e6, "bn": 1e9, "b": 1e9}
+_SCALES |= {"k": 1e3, "m": 1e6, "mm": 1e6, "mn": 1e6, "bn": 1e9, "b": 1e9}
+# Digits and decimals are atomic, so a figure is read whole or not at all: never "$300" of
+# "$300.7-million".
 _NUMBER = re.compile(
-    r"(?<![\w.,])(?P<open>\()?(?P<sign>[-−–](?=[$€£\d]))?[$€£]?\s?(?P<sign2>[-−])?"
-    r"(?P<digits>\d{1,3}(?:,\d{3})+|\d+)(?P<decimals>\.\d+)?"
+    r"(?<![\w.,])(?:(?:US|EUR|GBP|USD|CAD)(?=[$€£\d]))?"
+    r"(?P<open>\()?(?P<sign>[-−–](?=[$€£\d]))?[$€£]?\s?(?P<sign2>[-−])?"
+    r"(?P<digits>(?>\d{1,3}(?:,\d{3})+|\d+))(?P<decimals>(?>(?:\.\d+)?))"
     r"(?P<close1>\))?"
-    r"(?:\s?(?P<scale>(?i:thousand|million|billion|trillion)s?|(?:bn|mn|[kmbMB])(?![\w-])))?"
+    r"(?:[\s-]?(?P<scale>(?i:thousand|million|billion|trillion)s?"
+    r"|(?:bn|mn|MM|[kmbMB])(?![\w-])))?"
     r"(?P<percent>\s?%|\s(?:percent|per cent)\b)?"
+    r"(?P<times>x(?![\w-]))?"
     r"(?P<close2>\))?"
     r"(?![A-Za-z_]|-[A-Za-z]|\d)"
 )
+_CAPTION_SCALE = re.compile(r"\(\s*(?:\$\s*)?in (thousand|million|billion)s?\b", re.IGNORECASE)
 _MONTH = (
     r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
     r"Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
@@ -53,9 +61,11 @@ _DURATION_AFTER = re.compile(
 )
 _LIST_NUMBER = re.compile(r"^[.)]\s")
 _DECREASE = re.compile(
-    r"\b(?:decreas|declin|loss|los[et]|fell|fall|down|lower|reduc|negative|outflow|drop|deficit)",
+    r"\b(?:decreas\w*|declin\w*|loss(?:es)?|lose|lost|fell|fall(?:s|ing|en)?|down|lower\w*|"
+    r"reduc\w*|negative|outflows?|drop\w*|deficits?)\b",
     re.IGNORECASE,
 )
+_CLAUSE_END = re.compile(r"[;:]|,(?!\d)")
 _MARKER = re.compile(r"\[(\d{1,3})\]")
 _SENTENCE_END = re.compile(r"[.!?](?:\s?\[\d+\])*\s+(?=[A-Z])")
 
@@ -102,9 +112,14 @@ def _evidence_numbers(item: Evidence) -> list[_Number]:
             unit = figure.unit.rstrip("s").lower()
             scale = 1.0 if unit == "usd" else _SCALES.get(unit, number.scale)
             percent = number.percent or figure.unit == "%"
-            found.append(_Number(number.text, number.value, scale, percent, number.tolerance))
+            found.append(replace(number, scale=scale, percent=percent, tabular=True))
     if not item.figures:
-        found.extend(_numbers(item.text))
+        stated = _CAPTION_SCALE.search(item.text)
+        for number in _numbers(item.text):
+            if stated and number.scale is None and not number.percent:
+                scale = _SCALES[stated.group(1).lower()]
+                number = replace(number, scale=scale, tabular=True)
+            found.append(number)
     elif isinstance(item.location, FilingLocation) and item.location.row:
         found.extend(_numbers(f"= {item.location.row}"))
     return found
@@ -122,19 +137,21 @@ def _matches(claim: _Number, source: _Number, computed: bool, falling: bool) -> 
     def close(a: float, b: float, scale: float = 1) -> bool:
         return abs(a - b) <= claim.tolerance * scale * (1 + 1e-9)
 
+    unitless = source.scale is None
     if claim.percent != source.percent:
-        # A computed ratio such as 0.0611 may be written as 6.11%.
-        if claim.percent and source.scale is None:
-            return close(value, other * 100 if computed else other)
-        return False
+        if not (claim.percent and unitless):
+            return False
+        # A computed ratio such as 0.0611 may be written as 6.11%, and a table column of
+        # percentages may leave the sign off.
+        return (computed and close(value, other * 100)) or (source.tabular and close(value, other))
     if claim.scale is not None and source.scale is not None:
         return close(value * claim.scale, other * source.scale, claim.scale)
     if claim.scale is not None:
-        return close(value, other) or close(value * claim.scale, other, claim.scale)
+        # Plain digits stand for the scaled amount only where a table may leave the unit off.
+        full = close(value * claim.scale, other, claim.scale)
+        return full or (source.tabular and close(value, other))
     # No unit written: the same digits as printed, or the full amount.
-    full = other * (source.scale or 1)
-    printed = source.scale != 1 and close(value, other)
-    return printed or close(value, other) or close(value, full)
+    return close(value, other) or close(value, other * (source.scale or 1))
 
 
 def _sentences(answer: str) -> Iterator[tuple[int, int, list[int]]]:
@@ -152,6 +169,13 @@ def _sentences(answer: str) -> Iterator[tuple[int, int, list[int]]]:
         offset += len(line) + 1
 
 
+def _clause(answer: str, start: int, end: int, position: int) -> str:
+    """The part of the sentence around one figure, between commas or semicolons."""
+    ends = [start + m.end() for m in _CLAUSE_END.finditer(answer[start:end])]
+    begins = max([start, *(e for e in ends if e <= position)])
+    return answer[begins : min([end, *(e for e in ends if e > position)])]
+
+
 def check_figures(
     answer: str, evidence: Sequence[Evidence], question: str = ""
 ) -> list[CheckedFigure]:
@@ -162,7 +186,7 @@ def check_figures(
     checked = []
     for claim in _numbers(answer):
         start, end, markers = next(s for s in sentences if s[0] <= claim.start < s[1])
-        falling = bool(_DECREASE.search(answer[start:end]))
+        falling = bool(_DECREASE.search(_clause(answer, start, end, claim.start)))
         cited = tuple(sorted({n for n in markers if 0 < n <= len(evidence)}))
         kinds = {
             evidence[n - 1].kind

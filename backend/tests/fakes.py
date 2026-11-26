@@ -94,7 +94,7 @@ class FakeSmallChat:
 
     def __init__(
         self,
-        route: Sequence[str] = ('{"routes": ["documents"]}',),
+        route: Sequence[str] = ('{"routes": ["filings"]}',),
         grade: Sequence[str] = ('{"sufficient": true}',),
         verify: Sequence[str] = ('{"unsupported": []}',),
         error: ProviderError | None = None,

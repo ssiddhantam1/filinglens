@@ -26,12 +26,15 @@ def _public(url: str) -> bool:
     """An address safe to show as a link: http or https to a public host."""
     try:
         parts = urlsplit(url)
-        host = parts.hostname or ""
+        host = (parts.hostname or "").rstrip(".")
     except ValueError:
         return False
     if parts.scheme not in ("http", "https") or "." not in host or parts.username:
         return False
     try:
         return ipaddress.ip_address(host).is_global
-    except ValueError:  # a name, not a number
-        return not host.endswith((".local", ".internal", ".localhost"))
+    except ValueError:
+        # A name ends in letters. Other digit forms, such as 127.1, are addresses in disguise.
+        ending = host.rsplit(".", 1)[-1]
+        named = ending.isalpha() or ending.startswith("xn--")
+        return named and not host.endswith((".local", ".internal", ".localhost"))

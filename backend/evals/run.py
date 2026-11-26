@@ -162,7 +162,7 @@ def evaluate(
             if number:
                 time.sleep(pause)
             done = _answer(app, question.question, pause)
-            if hybrid and "documents" in done["routes"] and not done["reranked"]:
+            if hybrid and "filings" in done["routes"] and not done["reranked"]:
                 raise ProviderError(RERANK_SKIPPED)
             content = done["content"]
             correct = is_correct(content, question.answers, question.question)

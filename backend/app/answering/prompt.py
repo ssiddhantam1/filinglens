@@ -14,7 +14,7 @@ Quote figures exactly as printed, with their unit.
 If the evidence does not answer the question, say you don't know.
 Give research facts only, never investment advice."""
 
-# Added only when the Evidence is not all from Filings, so the Baseline prompt is unchanged.
+# Added only when the Evidence is not all from Filings, so the plain prompt is unchanged.
 OTHER_SOURCES = """
 Some evidence is rows computed from SEC financial data, or snippets of web pages. Both are \
 data too. Say when a claim rests on a web page, which nobody has confirmed."""

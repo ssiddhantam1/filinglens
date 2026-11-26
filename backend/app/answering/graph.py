@@ -10,12 +10,11 @@ Every step the analyst sees is emitted by `_step`.
 import logging
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from itertools import zip_longest
 from typing import Any, TypedDict
 
-import duckdb
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
@@ -28,7 +27,7 @@ from app.number_check import CheckedFigure, check_figures
 from app.providers.base import ChatMessage, ProviderError
 from app.providers.factory import Providers
 from app.retrieval.retrieval import Retrieval
-from app.tablequery.query import TableQuery
+from app.tablequery.query import QueryFailed, TableQuery
 from app.web_search import web_evidence
 
 log = logging.getLogger(__name__)
@@ -41,7 +40,9 @@ from filings, SEC financial data and the web, citing its sources. Reply in a sen
 two to the greeting or question about yourself. State no facts about any company and give \
 no investment advice."""
 
-NAMES = {"documents": "your Filings", "table": "SEC financial data", "web": "the web"}
+ABOUT = "I research public companies from their filings and cite my sources. Ask me about one."
+
+NAMES = {"filings": "your Filings", "table": "SEC financial data", "web": "the web"}
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,6 @@ class State(TypedDict, total=False):
     messages: list[ChatMessage]
     draft: Draft
     first_draft: Draft
-    direct: bool
 
 
 class Agent:
@@ -108,8 +108,8 @@ class Agent:
     def _route(self, state: State) -> State:
         start: State = {"found": {}, "skipped": [], "reranked": False, "searched_again": False}
         available = self._available()
-        if not self._settings.agent or available == ["documents"]:
-            return {**start, "routes": ["documents"]}
+        if not self._settings.agent or available == ["filings"]:
+            return {**start, "routes": ["filings"]}
         _step("route", "Choosing where to look")
         try:
             routes = judge.route(
@@ -120,7 +120,7 @@ class Agent:
             )
         except ProviderError as error:
             log.warning("Routing skipped: %s", error)
-            return {**start, "routes": ["documents"], "skipped": ["routing"]}
+            return {**start, "routes": ["filings"], "skipped": ["routing"]}
         return {**start, "routes": routes}
 
     def _search(self, state: State) -> State:
@@ -159,7 +159,7 @@ class Agent:
         """Whether the Filings are still worth another look."""
         if state["searched_again"]:
             return False
-        return "documents" not in state["found"] or bool(state.get("search"))
+        return "filings" not in state["found"] or bool(state.get("search"))
 
     def _search_again(self, state: State) -> State:
         _step("search_again", "Searching your Filings again")
@@ -169,7 +169,7 @@ class Agent:
             "searched_again": True,
         }
         words = state.get("search") or state["question"]
-        self._gather("documents", words, state, update)
+        self._gather("filings", words, state, update)
         return update
 
     def _try_table(self, state: State) -> State:
@@ -251,8 +251,10 @@ class Agent:
             uncited=not draft.cited and not admits,
         )
         first = state.get("first_draft")
-        if first is not None and first.problems < checked.problems:
-            checked = first  # the rewrite made things worse
+        if first is not None:
+            unconfirmed = first.unsupported and "verification" in skipped[len(state["skipped"]) :]
+            if unconfirmed or first.problems < checked.problems:
+                checked = first  # the rewrite is worse, or cannot be shown to be better
         return {"draft": checked, "skipped": skipped}
 
     def _after_checking(self, state: State) -> str:
@@ -266,17 +268,23 @@ class Agent:
             {"role": "user", "content": state["question"]},
         ]
         pieces = []
-        for piece in self._providers.small_chat.stream(messages):
-            pieces.append(piece)
-            _emit("generating", {"delta": piece})
+        skipped = list(state["skipped"])
+        try:
+            for piece in self._providers.small_chat.stream(messages):
+                pieces.append(piece)
+                _emit("generating", {"delta": piece})
+        except ProviderError as error:
+            log.warning("Direct reply replaced: %s", error)
+            skipped.append("direct")
+            pieces = [ABOUT]
         content, _ = resolve_citations("".join(pieces), 0)
-        return {"draft": Draft(content, []), "evidence": [], "direct": True}
+        return {"draft": Draft(content, []), "evidence": [], "skipped": skipped}
 
     # Searching
 
     def _available(self) -> list[str]:
         settings = self._settings
-        sources = ["documents"]
+        sources = ["filings"]
         if settings.agent and settings.table_query and self._table.available:
             sources.append("table")
         if settings.agent and settings.web_search:
@@ -286,24 +294,33 @@ class Agent:
     def _gather(self, source: str, words: str, state: State, update: State) -> None:
         """Adds what one source finds. Only the Filings are essential."""
         found = update["found"]
-        if source == "documents":
-            retrieved = self._retrieval.retrieve(
-                words, state["user_id"], self._settings.retrieval_k
-            )
+        if source == "filings":
+            try:
+                k = self._settings.retrieval_k
+                retrieved = self._retrieval.retrieve(words, state["user_id"], k)
+            except ProviderError as error:
+                if not found and not state["found"] and state["routes"] == ["filings"]:
+                    if not state["searched_again"]:
+                        raise  # with nothing else to answer from
+                log.warning("Retrieval skipped: %s", error)
+                found.setdefault(source, [])
+                update["skipped"].append(source)
+                return
             found[source] = _merged(found.get(source, []), retrieved.evidence)
             update["reranked"] = retrieved.strength.reranked
             return
-        search: Callable[[], list[Evidence]]
-        if source == "table":
-            search = lambda: self._table.ask(words)  # noqa: E731
-        else:
-            search = lambda: web_evidence(  # noqa: E731
-                self._providers.web, words, self._settings.web_results
-            )
         try:
-            found[source] = search()
-        except (ProviderError, duckdb.Error) as error:
-            log.warning("Searching %s failed: %s", NAMES[source], error)
+            if source == "table":
+                found[source] = self._table.ask(words)
+            else:
+                results = self._settings.web_results
+                found[source] = web_evidence(self._providers.web, words, results)
+        except QueryFailed as error:
+            log.warning("No table query worked: %s", error)
+            found[source] = []
+            update["skipped"].append("table_query")
+        except Exception:  # an extra source never fails the Answer (ADR 0006)
+            log.warning("Searching %s failed", NAMES[source], exc_info=True)
             found[source] = []
             update["skipped"].append(source)
 
@@ -326,7 +343,7 @@ def _listed(routes: Sequence[str]) -> str:
 
 def _ordered(found: dict[str, list[Evidence]]) -> list[Evidence]:
     # The short sources go first, so long Filing text cannot push them out of the prompt.
-    return [item for source in ("table", "web", "documents") for item in found.get(source, [])]
+    return [item for source in ("table", "web", "filings") for item in found.get(source, [])]
 
 
 def _merged(old: list[Evidence], new: list[Evidence]) -> list[Evidence]:

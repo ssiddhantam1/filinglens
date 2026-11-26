@@ -39,8 +39,8 @@ export function Chat() {
         } else if (event.type === "generating") {
           update((e) => ({ answer: event.restart ? "" : e.answer + event.delta }));
         } else if (event.type === "done") {
-          const { content, citations, figures, unsupported, skipped } = event;
-          const checks = { figures, unsupported, skipped };
+          const { content, citations, figures, unsupported, uncited, skipped } = event;
+          const checks = { figures, unsupported, uncited, skipped };
           update(() => ({ answer: content, citations, checks, finished: true }));
         } else if (event.type === "error") {
           update(() => ({ error: event.message }));

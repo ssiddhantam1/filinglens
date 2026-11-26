@@ -23,6 +23,7 @@ export type Citation = { marker: number; evidence: Evidence };
 export type Checks = {
   figures: { text: string; status: "verified" | "web" | "unverified" }[];
   unsupported: string[];
+  uncited: boolean;
   skipped: string[];
 };
 

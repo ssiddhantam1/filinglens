@@ -59,7 +59,12 @@ class Answering:
         draft: Draft = state["draft"]
         evidence: list[Evidence] = state["evidence"]
         checks: dict[str, Any] = to_jsonable_python(
-            {"figures": draft.figures, "unsupported": draft.unsupported}
+            {
+                "figures": draft.figures,
+                "unsupported": draft.unsupported,
+                "uncited": draft.uncited,
+                "skipped": state["skipped"],
+            }
         )
         answer_id = self._save(question, draft.content, checks, evidence, user_id)
         citations = [
@@ -74,7 +79,6 @@ class Answering:
                 "citations": citations,
                 **checks,
                 "routes": state["routes"],
-                "skipped": state["skipped"],
                 "reranked": state["reranked"],
             },
         )

@@ -125,3 +125,37 @@ def test_a_figure_the_question_gave_is_not_flagged():
     answer = "Of the $39 million increase, 15.6% [1]."
 
     assert statuses(answer, row("6.1"), question=question) == [("15.6%", "unverified")]
+
+
+@pytest.mark.parametrize(
+    ("answer", "source"),
+    [
+        ("$12 billion", passage("The company runs 12 plants.")),
+        ("45%", passage("It has 45 stores.")),
+        ("$300.7-million", passage("It has 300 employees.")),
+        ("$1,234MM", passage("There was 1 item.")),
+        ("3.5x", passage("There were 3 items.")),
+        ("EUR5.2 billion", passage("It has 5 offices.")),
+    ],
+)
+def test_a_number_that_only_looks_alike_does_not_verify(answer, source):
+    [found] = check_figures(f"It was {answer} [1].", [source])
+
+    assert (found.text, found.status) == (answer, "unverified")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Net income was $300 million, down from last year [1].",
+        "Downstream sales were $300 million [1].",
+    ],
+)
+def test_a_loss_does_not_verify_a_gain_because_of_a_word_elsewhere(answer):
+    assert statuses(answer, row("(300)")) == [("$300 million", "unverified")]
+
+
+def test_a_passage_that_states_its_unit_applies_it():
+    source = passage("(in millions) Cash 1,500")
+
+    assert statuses("Cash was $1.5 billion [1].", source) == [("$1.5 billion", "verified")]

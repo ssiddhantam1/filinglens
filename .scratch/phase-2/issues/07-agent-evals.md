@@ -1,6 +1,6 @@
-# 07: Compare the agent with the Baseline
+# 07: Compare the agent with the plain path
 
-**What to build:** The eval script reports the plain hybrid Baseline against the agent.
+**What to build:** The eval script reports the plain hybrid path against the agent.
 
 **Blocked by:** 02, 05, 06
 

@@ -6,7 +6,14 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 from app.providers.base import ProviderError
 from app.tablequery.load import load
-from tests.fakes import FakeChat, FakeParser, FakeSmallChat, FakeWeb, fake_providers
+from tests.fakes import (
+    FakeChat,
+    FakeEmbedder,
+    FakeParser,
+    FakeSmallChat,
+    FakeWeb,
+    fake_providers,
+)
 from tests.sec_data import quarter
 from tests.test_questions_api import FILING, ask, client_with_filing
 
@@ -35,7 +42,7 @@ def test_a_good_answer_passes_straight_through(settings):
     events = ask(client_with_filing(settings, web=web))
 
     assert steps(events) == ["route", "search", "grade", "write", "check"]
-    assert done(events)["routes"] == ["documents"]
+    assert done(events)["routes"] == ["filings"]
     assert done(events)["skipped"] == []
     assert web.queries == []
 
@@ -54,7 +61,7 @@ def test_the_router_sends_a_question_to_the_table_query(with_sec_data):
 
 def test_a_question_can_use_more_than_one_route(with_sec_data):
     chat = FakeChat(replies=[SQL, "Rose [1][3]."])
-    small = FakeSmallChat(route=['{"routes": ["documents", "table", "web"]}'])
+    small = FakeSmallChat(route=['{"routes": ["filings", "table", "web"]}'])
     client = client_with_filing(with_sec_data, chat=chat, small_chat=small, web=FakeWeb("Sales."))
 
     events = ask(client)
@@ -102,7 +109,7 @@ def test_a_failing_small_model_never_fails_the_answer(settings, small):
     result = done(ask(client_with_filing(settings, small_chat=small)))
 
     assert result["content"] == "Net sales rose [1]."
-    assert result["routes"] == ["documents"]
+    assert result["routes"] == ["filings"]
     assert result["skipped"] == ["routing", "grading", "verification"]
 
 
@@ -289,3 +296,93 @@ def test_every_model_call_stays_near_the_token_cap(settings):
 
     assert max(estimate_prompt_tokens(call) for call in small.calls) <= 4500
     assert max(estimate_prompt_tokens(call) for call in chat.calls) <= 5000
+
+
+def test_a_rewrite_that_could_not_be_verified_does_not_replace_a_flagged_answer(settings):
+    chat = FakeChat(replies=["Rose on tariffs [1].", "Rose on taxes [1]."])
+    small = FakeSmallChat(verify=['{"unsupported": ["on tariffs"]}', "?"])
+
+    result = done(ask(client_with_filing(settings, chat=chat, small_chat=small)))
+
+    assert result["content"] == "Rose on tariffs [1]."
+    assert result["unsupported"] == ["on tariffs"]
+
+
+def test_a_failed_second_retrieval_keeps_the_evidence_already_found(with_sec_data):
+    embedder = FakeEmbedder()
+
+    class FailsAfterTable(FakeSmallChat):
+        def stream(self, messages):
+            if messages[0]["content"].startswith("Decide whether"):
+                embedder.fail_after = 0
+            yield from super().stream(messages)
+
+    chat = FakeChat(replies=[SQL, "Revenue was $13,535 million [1]."])
+    small = FailsAfterTable(route=['{"routes": ["table"]}'], grade=[WEAK, ENOUGH])
+    client = client_with_filing(with_sec_data, chat=chat, small_chat=small, embedder=embedder)
+
+    result = done(ask(client))
+
+    assert "filings" in result["skipped"]
+    assert result["citations"]
+
+
+def test_a_table_query_that_never_works_is_reported(with_sec_data):
+    chat = FakeChat(replies=["DROP TABLE facts", "DROP TABLE facts", "Rose [1]."])
+    small = FakeSmallChat(route=['{"routes": ["filings", "table"]}'])
+
+    result = done(ask(client_with_filing(with_sec_data, chat=chat, small_chat=small)))
+
+    assert result["skipped"] == ["table_query"]
+
+
+def test_an_unexpected_table_failure_does_not_fail_the_answer(with_sec_data):
+    with_sec_data.sec_database.write_bytes(b"not a database")
+    small = FakeSmallChat(route=['{"routes": ["filings", "table"]}'])
+
+    result = done(ask(client_with_filing(with_sec_data, small_chat=small)))
+
+    assert result["skipped"] == ["table"]
+
+
+def test_a_greeting_still_gets_a_reply_when_the_model_fails(settings):
+    class RoutesThenFails(FakeSmallChat):
+        def stream(self, messages):
+            if messages[0]["content"].startswith("You are FilingLens"):
+                raise ProviderError("Groq refused (status 429).")
+            yield from super().stream(messages)
+
+    small = RoutesThenFails(route=['{"routes": ["direct"]}'])
+
+    result = done(ask(client_with_filing(settings, small_chat=small), "Hello"))
+
+    assert "public companies" in result["content"]
+    assert result["skipped"] == ["direct"]
+
+
+def test_what_was_not_checked_is_saved_with_the_answer(settings):
+    chat = FakeChat("Net sales rose.")
+    small = FakeSmallChat(grade=["?"])
+    client = client_with_filing(settings, chat=chat, small_chat=small)
+
+    result = done(ask(client))
+    saved = client.get(f"/answers/{result['answer_id']}").json()["checks"]
+
+    assert result["uncited"] is True
+    assert saved["uncited"] is True
+    assert saved["skipped"] == ["grading"]
+
+
+def test_the_verifier_is_told_what_evidence_was_left_out(settings, monkeypatch):
+    from app.answering import judge
+    from app.ingestion.blocks import TextBlock
+
+    monkeypatch.setattr(judge, "VERIFY_TOKENS", 1500)  # room for two of the three
+    long = [TextBlock(f"Net sales note {i}. " + "word " * 700, i, (0, 0, 1, 1)) for i in (1, 2, 3)]
+    chat = FakeChat("Net sales [1][2][3].")
+    small = FakeSmallChat()
+
+    ask(client_with_filing(settings, long, chat=chat, small_chat=small))
+
+    [check] = small.asked("Check an answer")
+    assert "left out for length: [3]" in check[1]["content"]

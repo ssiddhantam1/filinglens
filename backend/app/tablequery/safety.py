@@ -10,6 +10,10 @@ from sqlglot.errors import SqlglotError
 _ALLOWED = {"strftime", "date_part", "list_value", "median", "year", "month"}
 
 
+# One call to any of these can use more memory than the interrupt can stop in time.
+_HUGE = (exp.GenerateSeries, exp.Repeat, exp.Pad, exp.Format)
+
+
 class UnsafeQuery(ValueError):
     """The message says why, so the model can correct itself."""
 
@@ -28,11 +32,28 @@ def safe_sql(sql: str, table: str) -> str:
     with_ = query.args.get("with_") or query.args.get("with")
     if with_ is not None and with_.args.get("recursive"):
         raise UnsafeQuery("Recursive queries are not allowed.")
-    names = {table} | {cte.alias.lower() for cte in (with_.expressions if with_ else [])}
-    if not all(re.fullmatch(r"[a-z_]\w*", name) for name in names):
+    ctes = list(with_.expressions) if with_ is not None else []
+    names = {table} | {cte.alias.lower() for cte in ctes}
+    if not all(re.fullmatch(r"(?!duckdb_|sqlite_|pg_)[a-z_]\w*", name) for name in names):
         raise UnsafeQuery("Give each WITH part a plain name.")
 
-    for node in query.walk():
+    # A WITH part may read only the table and the parts before it: any other name would
+    # reach one of the database's own views.
+    for position, cte in enumerate(ctes):
+        _check(cte, {table} | {earlier.alias.lower() for earlier in ctes[:position]}, table)
+    if with_ is not None:
+        query_body = query.copy()
+        query_body.set("with_" if query_body.args.get("with_") else "with", None)
+    else:
+        query_body = query
+    _check(query_body, names, table)
+    return query.sql(dialect="duckdb")
+
+
+def _check(tree: exp.Expr, names: set[str], table: str) -> None:
+    for node in tree.walk():
+        if isinstance(node, _HUGE):
+            raise UnsafeQuery("Functions that build long lists or texts are not allowed.")
         if isinstance(node, (exp.From, exp.Join)):
             if not isinstance(node.this, (exp.Table, exp.Subquery)):
                 raise UnsafeQuery(f"Read only from the table {table}.")
@@ -43,4 +64,3 @@ def safe_sql(sql: str, table: str) -> str:
                 raise UnsafeQuery(f"Read only from the table {table}.")
         elif isinstance(node, exp.Anonymous) and node.name.lower() not in _ALLOWED:
             raise UnsafeQuery(f"The function {node.name} is not allowed.")
-    return query.sql(dialect="duckdb")

@@ -6,6 +6,7 @@ limits, and it gets one retry.
 """
 
 import logging
+import math
 import re
 import threading
 from collections.abc import Sequence
@@ -71,6 +72,10 @@ Company names in the data that may be meant: {companies}
 Reply with the SQL only."""
 
 
+class QueryFailed(Exception):
+    """Neither query could be run, which is not the same as finding nothing."""
+
+
 class TableQuery:
     def __init__(
         self, database: Path, chat: ChatModel, row_limit: int = 30, timeout: float = 10
@@ -83,7 +88,7 @@ class TableQuery:
         return self._database.is_file()
 
     def ask(self, question: str) -> list[Evidence]:
-        """One piece of Evidence per result row, or none if no query worked."""
+        """One piece of Evidence per result row, or none if nothing matched."""
         with duckdb.connect(
             str(self._database),
             read_only=True,
@@ -111,6 +116,7 @@ class TableQuery:
             ]
             for _ in range(2):
                 reply = "".join(self._chat.stream(messages))
+                failed = True
                 try:
                     sql = safe_sql(_sql_in(reply), TABLE)
                     columns, rows = self._run(connection, sql)
@@ -119,7 +125,7 @@ class TableQuery:
                             _evidence(columns, row, sql, number)
                             for number, row in enumerate(rows, start=1)
                         ]
-                    problem = "The query returned no rows."
+                    problem, failed = "The query returned no rows.", False
                 except UnsafeQuery as error:
                     problem = str(error)
                 except duckdb.Error as error:
@@ -130,6 +136,8 @@ class TableQuery:
                     {"role": "assistant", "content": reply[:2000]},
                     {"role": "user", "content": f"{problem} Reply with a corrected query only."},
                 ]
+        if failed:
+            raise QueryFailed(problem)
         return []
 
     def _run(
@@ -200,7 +208,7 @@ def _sql_in(reply: str) -> str:
 
 
 def _evidence(columns: Sequence[str], row: Sequence[Any], sql: str, number: int) -> Evidence:
-    values = dict(zip((c.lower() for c in columns), row, strict=True))
+    values = dict(zip(_distinct(columns), row, strict=True))
     shown = {column: _shown(column, value) for column, value in values.items()}
     figures = tuple(
         Figure(column, shown[column], "USD" if _in_dollars(column, values) else "")
@@ -208,6 +216,7 @@ def _evidence(columns: Sequence[str], row: Sequence[Any], sql: str, number: int)
         if column not in _LABELS
         and isinstance(value, (int, float, Decimal))
         and not isinstance(value, bool)
+        and math.isfinite(value)
     )
     url = None
     cik, accession = values.get("cik"), str(values.get("accession") or "")
@@ -222,8 +231,20 @@ def _evidence(columns: Sequence[str], row: Sequence[Any], sql: str, number: int)
     return Evidence("query_row", text, QueryLocation(DATASET, sql, number, url), figures=figures)
 
 
+def _distinct(columns: Sequence[str]) -> list[str]:
+    """Lower case names, numbering repeats so that no column is lost."""
+    names: list[str] = []
+    for column in (c.lower() for c in columns):
+        name, number = column, 2
+        while name in names:
+            name, number = f"{column}_{number}", number + 1
+        names.append(name)
+    return names
+
+
 def _in_dollars(column: str, values: dict[str, Any]) -> bool:
-    return values.get("unit") == "USD" and column.startswith("value")
+    # "value" alone, or numbered when a query returns several: not "value_pct".
+    return values.get("unit") == "USD" and bool(re.fullmatch(r"value(_\d+)?", column))
 
 
 def _shown(column: str, value: Any) -> str:
@@ -232,7 +253,7 @@ def _shown(column: str, value: Any) -> str:
         return ""
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return str(value)[:200]
-    if column in _LABELS:
+    if column in _LABELS or not math.isfinite(value):
         return str(value)
     value = float(value) if isinstance(value, (float, Decimal)) else value
     if value == int(value):
