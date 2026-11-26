@@ -4,9 +4,9 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Rejects non-PDF, oversized and duplicate uploads
-- [ ] Job status moves from queued to done or failed with a reason
-- [ ] Each Chunk is about 500 tokens with page and bounding box
-- [ ] Chunks carry the user id
+- [x] Rejects non-PDF, oversized and duplicate uploads
+- [x] Job status moves from queued to done or failed with a reason
+- [x] Each Chunk is about 500 tokens with page and bounding box
+- [x] Chunks carry the user id

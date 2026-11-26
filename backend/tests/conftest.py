@@ -1,4 +1,6 @@
 import os
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from alembic import command
@@ -6,6 +8,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, make_url, text
 
 from app.core.config import Settings
+from app.db.models import DEFAULT_USER_ID
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://localhost/filinglens_test"
@@ -29,5 +32,10 @@ def migrated_database() -> str:
 
 
 @pytest.fixture
-def settings(migrated_database: str) -> Settings:
-    return Settings(_env_file=None, database_url=migrated_database)
+def settings(migrated_database: str, tmp_path: Path) -> Iterator[Settings]:
+    yield Settings(_env_file=None, database_url=migrated_database, data_dir=tmp_path)
+    engine = create_engine(migrated_database)
+    with engine.begin() as connection:
+        connection.execute(text("TRUNCATE filings, ingestion_jobs, chunks CASCADE"))
+        connection.execute(text("DELETE FROM users WHERE id != :id"), {"id": DEFAULT_USER_ID})
+    engine.dispose()

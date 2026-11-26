@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "docling>=2.154.0",
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.9",
@@ -19,6 +20,7 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["slow: loads local ML models; skipped by the pre-commit hook"]
 
 [tool.ruff]
 line-length = 100
@@ -40,5 +42,10 @@ dev = [
     "httpx2>=2.16.2",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
+    "reportlab>=5.1.2",
     "ruff>=0.17.6",
 ]
+
+[[tool.mypy.overrides]]
+module = ["reportlab.*"]
+ignore_missing_imports = true

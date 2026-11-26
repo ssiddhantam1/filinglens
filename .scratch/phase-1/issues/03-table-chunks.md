@@ -4,8 +4,8 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A small table is one Table chunk
-- [ ] A large table splits with column headings repeated
-- [ ] Table chunks keep page and bounding box
+- [x] A small table is one Table chunk
+- [x] A large table splits with column headings repeated
+- [x] Table chunks keep page and bounding box
