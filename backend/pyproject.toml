@@ -18,11 +18,24 @@ dependencies = [
     "rank-bm25>=0.2.2",
     "sqlalchemy>=2",
     "sqlglot>=30.35.0",
+    # Used only through Docling; named here so that [tool.uv.sources] can place them.
+    "torch",
+    "torchvision",
     "uvicorn[standard]>=0.54.0",
 ]
 
 [tool.uv]
 package = false
+
+# On Linux (Docker and CI) take PyTorch without the GPU libraries, which are gigabytes.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

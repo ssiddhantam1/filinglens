@@ -4,8 +4,8 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The bundle holds the PDFs, their Chunks and vectors, with attribution
-- [ ] Loading twice changes nothing
-- [ ] The first account to register sees the sample Filings
+- [x] The bundle holds the PDFs, their Chunks and vectors, with attribution
+- [x] Loading twice changes nothing
+- [x] The first account to register sees the sample Filings

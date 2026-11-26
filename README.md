@@ -2,7 +2,21 @@
 
 A research assistant over public-company filings, with every claim traced to its source.
 
-## Setup
+## Quick start with Docker
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080 and create an account. The first account holds a small sample corpus: pages of Entergy's annual reports ([source and licence](sample/README.md)). To ask Questions, copy `.env.example` to `.env`, add your Provider keys and start again. The first build downloads a few GB, and the first upload downloads Docling's layout models.
+
+For SEC financial data (see [The agent](#the-agent)), put a quarter's ZIP in `data/sec/` and run:
+
+```bash
+docker compose run --rm -v ./data/sec:/downloads:ro api python -m app.tablequery.load /downloads/2018q1.zip
+```
+
+## Setup without Docker
 
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node and PostgreSQL 17.
 
@@ -52,7 +66,9 @@ uv run python -m app.tablequery.load ../data/sec/2018q1.zip
 
 Loading replaces what was loaded before, so name every quarter you want.
 
-Tests use the `filinglens_test` database, which they wipe:
+`uv run python -m app.sample` (from `backend/`) loads the sample corpus here too.
+
+Tests use the `filinglens_test` database (or `TEST_DATABASE_URL`), which they wipe:
 
 ```bash
 npm test

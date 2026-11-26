@@ -30,6 +30,15 @@ class VectorIndex:
             metadatas=[{"user_id": str(user_id)} for _ in chunk_ids],
         )
 
+    def vectors(self, chunk_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[float]]:
+        found = self._collection.get(ids=[str(i) for i in chunk_ids], include=["embeddings"])
+        embeddings = found["embeddings"]
+        assert embeddings is not None
+        return {
+            uuid.UUID(chunk_id): [float(v) for v in vector]
+            for chunk_id, vector in zip(found["ids"], embeddings, strict=True)
+        }
+
     def clear(self) -> None:
         if ids := self._collection.get(include=[])["ids"]:
             self._collection.delete(ids=ids)
