@@ -8,7 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.accounts.accounts import Accounts
 from app.accounts.sessions import SessionTokens
 from app.answering.answer import Answering
-from app.api import auth, filings, health, questions
+from app.answering.conversations import Conversations
+from app.api import auth, conversations, filings, health, questions
 from app.core.config import Settings
 from app.db.session import make_session_factory
 from app.ingestion.docling_parser import DoclingParser
@@ -55,8 +56,10 @@ def create_app(
         min_rerank_score=settings.min_rerank_score,
     )
     app.state.answering = Answering(app.state.sessions, app.state.retrieval, providers, settings)
+    app.state.conversations = Conversations(app.state.sessions)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(filings.router)
     app.include_router(questions.router)
+    app.include_router(conversations.router)
     return app

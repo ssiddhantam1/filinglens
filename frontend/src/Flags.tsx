@@ -25,7 +25,10 @@ export function Flags({ figures, unsupported, uncited, skipped }: Checks) {
   ];
   if (!flags.length) return null;
   return (
-    <ul className="flags" aria-label="Checks">
+    <ul
+      className="list-disc rounded-md border-l-4 border-warning bg-muted py-2 pr-3 pl-7 text-sm"
+      aria-label="Checks"
+    >
       {flags.map((flag, i) => (
         <li key={i}>{flag}</li>
       ))}

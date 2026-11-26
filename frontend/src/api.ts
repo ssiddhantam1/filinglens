@@ -31,7 +31,13 @@ export type Checks = {
 export type AnswerEvent =
   | { type: "step"; step: string; message: string }
   | { type: "generating"; delta: string; restart?: boolean }
-  | ({ type: "done"; answer_id: string; content: string; citations: Citation[] } & Checks)
+  | ({
+      type: "done";
+      answer_id: string;
+      conversation_id: string;
+      content: string;
+      citations: Citation[];
+    } & Checks)
   | { type: "error"; message: string };
 
 export type Account = { id: string; email: string };
@@ -91,12 +97,37 @@ export async function jobError(jobId: string): Promise<string> {
 export const filingPageUrl = (filingId: string, page: number) =>
   `/api/filings/${filingId}/file#page=${page}`;
 
-export async function askQuestion(question: string, onEvent: (event: AnswerEvent) => void) {
+export type ConversationSummary = { id: string; title: string };
+
+export type SavedAnswer = {
+  id: string;
+  question: string;
+  content: string;
+  citations: Citation[];
+} & Checks;
+
+export async function listConversations(): Promise<ConversationSummary[]> {
+  return (await checked(await fetch("/api/conversations"))).json();
+}
+
+export async function readConversation(id: string): Promise<SavedAnswer[]> {
+  return (await (await checked(await fetch(`/api/conversations/${id}`))).json()).answers;
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  await checked(await fetch(`/api/conversations/${id}`, { method: "DELETE" }));
+}
+
+export async function askQuestion(
+  question: string,
+  conversationId: string | undefined,
+  onEvent: (event: AnswerEvent) => void,
+) {
   const response = await checked(
     await fetch("/api/questions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, conversation_id: conversationId }),
     }),
   );
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();

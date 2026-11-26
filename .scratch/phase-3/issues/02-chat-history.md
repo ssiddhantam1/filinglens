@@ -4,10 +4,10 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A Question starts a Conversation or continues the analyst's own
-- [ ] Conversations are listed newest activity first
-- [ ] A reopened Answer shows the same Citations and checks as when it was streamed
-- [ ] Questions asked before this ticket appear as Conversations
-- [ ] Another analyst can neither see, continue nor delete a Conversation
+- [x] A Question starts a Conversation or continues the analyst's own
+- [x] Conversations are listed newest activity first
+- [x] A reopened Answer shows the same Citations and checks as when it was streamed
+- [x] Questions asked before this ticket appear as Conversations
+- [x] Another analyst can neither see, continue nor delete a Conversation

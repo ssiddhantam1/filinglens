@@ -23,8 +23,8 @@ export function Source({ evidence }: { evidence: Evidence }) {
           )}
         </p>
         <details>
-          <summary>Query used</summary>
-          <pre>{query}</pre>
+          <summary className="cursor-pointer">Query used</summary>
+          <pre className="mt-1 overflow-x-auto text-xs whitespace-pre-wrap">{query}</pre>
         </details>
       </>
     );
@@ -41,7 +41,7 @@ function External({ url, children }: { url: string; children: React.ReactNode })
   // Addresses come from outside, so only ordinary web and local paths become links.
   if (!/^(https?:\/\/|\/api\/)/i.test(url)) return <span>{children}</span>;
   return (
-    <a href={url} target="_blank" rel="noreferrer">
+    <a href={url} target="_blank" rel="noreferrer" className="text-primary underline">
       {children}
     </a>
   );

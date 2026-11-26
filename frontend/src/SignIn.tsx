@@ -1,6 +1,9 @@
 import { type FormEvent, useState } from "react";
 
 import { type Account, signIn } from "./api";
+import { Button } from "./components/ui/button";
+import { Card } from "./components/ui/card";
+import { Input } from "./components/ui/input";
 
 export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void }) {
   const [creating, setCreating] = useState(false);
@@ -22,16 +25,18 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
   }
 
   return (
-    <section className="sign-in">
-      <h2>{creating ? "Create your account" : "Sign in to FilingLens"}</h2>
-      <form onSubmit={submit}>
-        <label>
+    <Card className="m-auto flex w-full max-w-sm flex-col gap-4 p-6">
+      <h2 className="text-lg font-semibold">
+        {creating ? "Create your account" : "Sign in to FilingLens"}
+      </h2>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1 text-sm font-medium">
           Email
-          <input name="email" type="email" autoComplete="email" maxLength={254} required />
+          <Input name="email" type="email" autoComplete="email" maxLength={254} required />
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm font-medium">
           Password
-          <input
+          <Input
             name="password"
             type="password"
             autoComplete={creating ? "new-password" : "current-password"}
@@ -40,18 +45,23 @@ export function SignIn({ onSignedIn }: { onSignedIn: (account: Account) => void 
             required
           />
         </label>
-        {error && <p role="alert">{error}</p>}
-        <button disabled={busy}>{creating ? "Create account" : "Sign in"}</button>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <Button disabled={busy}>{creating ? "Create account" : "Sign in"}</Button>
       </form>
-      <button
+      <Button
         type="button"
+        variant="link"
         onClick={() => {
           setCreating(!creating);
           setError("");
         }}
       >
         {creating ? "I already have an account" : "Create an account"}
-      </button>
-    </section>
+      </Button>
+    </Card>
   );
 }

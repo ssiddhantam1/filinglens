@@ -36,6 +36,7 @@ function server({ filings = [] as Filing[][], answer = "", upload = {} as object
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/auth/me") return Response.json(ana);
     if (url === "/api/auth/logout") return new Response(null, { status: 204 });
+    if (url === "/api/conversations") return Response.json([]);
     if (url === "/api/filings" && init?.method === "POST") {
       return Response.json(upload, { status });
     }

@@ -9,6 +9,7 @@ from typing import Any, Literal, cast
 from pydantic_core import to_jsonable_python
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.answering.conversations import join_conversation
 from app.answering.graph import Agent, Draft
 from app.core.config import Settings
 from app.db.models import EvidenceRecord, Message
@@ -37,17 +38,24 @@ class Answering:
         self._sessions = sessions
         self._agent = Agent(retrieval, providers, settings)
 
-    def answer(self, question: str, user_id: uuid.UUID) -> Iterator[Event]:
-        """Always ends with one `done` or one `error` event."""
+    def answer(
+        self, question: str, user_id: uuid.UUID, conversation_id: uuid.UUID | None = None
+    ) -> Iterator[Event]:
+        """Always ends with one `done` or one `error` event.
+
+        The Answer joins the analyst's Conversation, or starts one.
+        """
         try:
-            yield from self._answer(question, user_id)
+            yield from self._answer(question, user_id, conversation_id)
         except ProviderError as error:
             yield Event("error", {"message": str(error)})
         except Exception:
             log.exception("Answering crashed")
             yield Event("error", {"message": "Something went wrong. See the server log."})
 
-    def _answer(self, question: str, user_id: uuid.UUID) -> Iterator[Event]:
+    def _answer(
+        self, question: str, user_id: uuid.UUID, conversation_id: uuid.UUID | None
+    ) -> Iterator[Event]:
         state: dict[str, Any] = {}
         for mode, item in self._agent.graph.stream(
             {"question": question, "user_id": user_id}, stream_mode=["custom", "values"]
@@ -66,7 +74,9 @@ class Answering:
                 "skipped": state["skipped"],
             }
         )
-        answer_id = self._save(question, draft.content, checks, evidence, user_id)
+        answer_id, conversation_id = self._save(
+            question, draft.content, checks, evidence, user_id, conversation_id
+        )
         citations = [
             {"marker": n, "evidence": to_jsonable_python(asdict(evidence[n - 1]))}
             for n in draft.cited
@@ -75,6 +85,7 @@ class Answering:
             "done",
             {
                 "answer_id": str(answer_id),
+                "conversation_id": str(conversation_id),
                 "content": draft.content,
                 "citations": citations,
                 **checks,
@@ -90,11 +101,20 @@ class Answering:
         checks: dict[str, Any],
         evidence: list[Evidence],
         user_id: uuid.UUID,
-    ) -> uuid.UUID:
+        conversation_id: uuid.UUID | None,
+    ) -> tuple[uuid.UUID, uuid.UUID]:
         with self._sessions.begin() as session:
-            asked = Message(user_id=user_id, role="question", content=question)
+            conversation = join_conversation(session, conversation_id, user_id, question)
+            asked = Message(
+                user_id=user_id, conversation=conversation, role="question", content=question
+            )
             answer = Message(
-                user_id=user_id, role="answer", content=content, question=asked, checks=checks
+                user_id=user_id,
+                conversation=conversation,
+                role="answer",
+                content=content,
+                question=asked,
+                checks=checks,
             )
             session.add_all([asked, answer])
             session.add_all(
@@ -109,4 +129,4 @@ class Answering:
                 )
                 for marker, item in enumerate(evidence, start=1)
             )
-        return answer.id
+        return answer.id, conversation.id

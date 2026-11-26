@@ -98,17 +98,31 @@ class ProviderUsage(Base):
     used: Mapped[float]
 
 
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user_id()
+    title: Mapped[str]
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _created_at()  # when it last gained an Answer
+
+
 class Message(Base):
     __tablename__ = "messages"
 
     id: Mapped[uuid.UUID] = _id()
     user_id: Mapped[uuid.UUID] = _user_id()
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
     role: Mapped[str]  # question or answer
     content: Mapped[str]
     question_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("messages.id"))
     # For an Answer: what the Number check and verification found.
     checks: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = _created_at()
+    conversation: Mapped[Conversation] = relationship()
     question: Mapped["Message | None"] = relationship(remote_side=[id])
 
 

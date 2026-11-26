@@ -18,6 +18,7 @@ class QuestionIn(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
     ]
+    conversation_id: uuid.UUID | None = None  # left out to start a new Conversation
 
 
 class EvidenceOut(BaseModel):
@@ -41,9 +42,13 @@ class AnswerOut(BaseModel):
 @router.post("/questions")
 def ask(request: Request, user_id: CurrentUser, body: QuestionIn) -> StreamingResponse:
     """Streams server-sent events: step and generating, then done or error."""
+    answering = request.app.state.answering
+    conversation_id = body.conversation_id
+    if conversation_id and not request.app.state.conversations.owns(user_id, conversation_id):
+        raise HTTPException(404, "No such Conversation.")
 
     def stream() -> Iterator[str]:
-        for event in request.app.state.answering.answer(body.question, user_id):
+        for event in answering.answer(body.question, user_id, conversation_id):
             yield f"event: {event.type}\ndata: {json.dumps(event.data)}\n\n"
 
     return StreamingResponse(
