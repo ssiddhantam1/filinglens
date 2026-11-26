@@ -93,7 +93,10 @@ def upload_filing(
     except IntegrityError as error:  # two uploads of the same file at once
         raise duplicate from error
 
-    background.add_task(run_ingestion, sessions, request.app.state.parser, job.id)
+    state = request.app.state
+    background.add_task(
+        run_ingestion, sessions, state.parser, state.providers.embedder, state.index, job.id
+    )
     return JobStarted(filing_id=filing.id, job_id=job.id, status=job.status)
 
 

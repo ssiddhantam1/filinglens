@@ -4,9 +4,9 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Never returns another user's Evidence
-- [ ] Ignores vector hits with no Postgres Chunk
-- [ ] Evidence carries Source location and, for table rows, exact value and unit
-- [ ] Strength signal gives top score and count above threshold
+- [x] Never returns another user's Evidence
+- [x] Ignores vector hits with no Postgres Chunk
+- [x] Evidence carries Source location and, for table rows, exact value and unit
+- [x] Strength signal gives top score and count above threshold

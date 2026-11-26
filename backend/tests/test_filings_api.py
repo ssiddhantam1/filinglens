@@ -8,7 +8,7 @@ from app.api.users import current_user
 from app.db.models import Filing, IngestionJob, User
 from app.db.session import make_session_factory
 from app.main import create_app
-from tests.fakes import PDF_BYTES, FakeParser
+from tests.fakes import PDF_BYTES, FakeParser, fake_providers
 
 
 def upload(client: TestClient, content: bytes = PDF_BYTES, name: str = "acme-2019.pdf"):
@@ -16,7 +16,8 @@ def upload(client: TestClient, content: bytes = PDF_BYTES, name: str = "acme-201
 
 
 def client_for(settings, parser=None) -> TestClient:
-    return TestClient(create_app(settings, parser=parser or FakeParser()))
+    app = create_app(settings, parser=parser or FakeParser(), providers=fake_providers())
+    return TestClient(app)
 
 
 def test_uploading_a_filing_runs_an_ingestion_job_to_done(settings):

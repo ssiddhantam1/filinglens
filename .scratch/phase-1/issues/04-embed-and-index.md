@@ -4,8 +4,8 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Embedding provider interface with a fake and a Cloudflare adapter
-- [ ] Small resumable batches; retry and Budget handled inside the provider
-- [ ] The vector index can be rebuilt from Postgres
+- [x] Embedding provider interface with a fake and a Cloudflare adapter
+- [x] Small resumable batches; retry and Budget handled inside the provider
+- [x] The vector index can be rebuilt from Postgres

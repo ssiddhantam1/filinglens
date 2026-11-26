@@ -4,9 +4,9 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] BM25 over Postgres Chunks, fused with dense results
-- [ ] Reranker shares the Cloudflare Budget
-- [ ] Dense-only mode forced by config
-- [ ] Callers are unchanged
+- [x] BM25 over Postgres Chunks, fused with dense results
+- [x] Reranker shares the Cloudflare Budget
+- [x] Dense-only mode forced by config
+- [x] Callers are unchanged

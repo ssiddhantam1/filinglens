@@ -84,6 +84,7 @@ class ChunkRecord(Base):
     bbox: Mapped[list[float]] = mapped_column(ARRAY(Float))
     table_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     indexed: Mapped[bool] = mapped_column(default=False, server_default=false())
+    filing: Mapped[Filing] = relationship()
 
 
 class ProviderUsage(Base):

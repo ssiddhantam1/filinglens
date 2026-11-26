@@ -11,6 +11,9 @@ from app.db.session import make_session_factory
 from app.ingestion.docling_parser import DoclingParser
 from app.ingestion.jobs import fail_interrupted_jobs
 from app.ingestion.parser import Parser
+from app.providers.factory import Providers, real_providers
+from app.retrieval.index import VectorIndex
+from app.retrieval.retrieval import Retrieval
 
 log = logging.getLogger(__name__)
 
@@ -24,12 +27,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def create_app(settings: Settings | None = None, parser: Parser | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    parser: Parser | None = None,
+    providers: Providers | None = None,
+) -> FastAPI:
     settings = settings or Settings()
     app = FastAPI(title="FilingLens", lifespan=lifespan)
     app.state.settings = settings
     app.state.sessions = make_session_factory(settings)
     app.state.parser = parser or DoclingParser()
+    providers = providers or real_providers(settings, app.state.sessions)
+    app.state.providers = providers
+    app.state.index = VectorIndex(settings.data_dir / "chroma")
+    app.state.retrieval = Retrieval(
+        app.state.sessions,
+        app.state.index,
+        providers.embedder,
+        providers.reranker,
+        mode=settings.retrieval_mode,
+        min_dense_score=settings.min_dense_score,
+        min_rerank_score=settings.min_rerank_score,
+    )
     app.include_router(health.router)
     app.include_router(filings.router)
     return app
