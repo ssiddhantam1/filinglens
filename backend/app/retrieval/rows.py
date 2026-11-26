@@ -29,15 +29,22 @@ def evidence_from(chunk: ChunkRecord) -> list[Evidence]:
     for row in table["rows"]:
         cells = [(column, value) for column, value in zip(header, row, strict=False) if value]
         parts = [f"{column}: {value}" if column else value for column, value in cells]
+        # The first cell names the row, unless its column has a heading and it is a number.
+        labelled = bool(row) and (not header[0] or not _NUMBER.match(row[0]))
         figures = tuple(
             Figure(column, value, "%" if "%" in value else unit)
-            for index, (column, value) in enumerate(zip(header, row, strict=False))
-            if index and _NUMBER.match(value)
+            for column, value in list(zip(header, row, strict=False))[int(labelled) :]
+            if _NUMBER.match(value)
         )
         text = " | ".join([caption, *parts] if caption else parts)
         found.append(
             Evidence(
-                "table_row", text, location(row[0] if row else None), chunk.id, figures, caption
+                "table_row",
+                text,
+                location(row[0] if labelled else None),
+                chunk.id,
+                figures,
+                caption,
             )
         )
     return found

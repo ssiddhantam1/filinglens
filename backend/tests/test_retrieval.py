@@ -164,3 +164,21 @@ def test_the_vector_index_can_be_rebuilt_from_postgres(settings, tmp_path):
     rebuild_index(app.state.sessions, app.state.providers.embedder, app.state.index)
 
     assert dense.retrieve("dividend", DEFAULT_USER_ID, k=1).evidence
+
+
+def test_a_table_whose_first_column_is_data_keeps_every_figure(settings):
+    table = TableBlock(
+        header=("2008 (In Thousands)", "2007 (In Thousands)"),
+        rows=(("$61,236", "($2,791)"),),
+        page=1,
+        bbox=(1, 2, 3, 4),
+    )
+    app, _, _ = ingest(settings, [table])
+
+    [row] = app.state.retrieval.retrieve("money pool", DEFAULT_USER_ID, k=1).evidence
+
+    assert row.location.row is None
+    assert [(f.value, f.unit) for f in row.figures] == [
+        ("$61,236", "thousands"),
+        ("($2,791)", "thousands"),
+    ]
