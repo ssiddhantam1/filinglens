@@ -4,8 +4,8 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Upload with live job status
-- [ ] Collapsible step list driven by SSE events
-- [ ] Clicking a Citation shows its Evidence and page
+- [x] Upload with live job status
+- [x] Collapsible step list driven by SSE events
+- [x] Clicking a Citation shows its Evidence and page

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -139,4 +140,18 @@ def list_chunks(request: Request, user_id: CurrentUser, filing_id: uuid.UUID) ->
                 .where(ChunkRecord.filing_id == filing_id)
                 .order_by(ChunkRecord.position)
             )
+        )
+
+
+@router.get("/filings/{filing_id}/file")
+def open_file(request: Request, user_id: CurrentUser, filing_id: uuid.UUID) -> FileResponse:
+    with request.app.state.sessions() as session:
+        filing = session.get(Filing, filing_id)
+        if filing is None or filing.user_id != user_id:
+            raise HTTPException(404, "No such Filing.")
+        return FileResponse(
+            filing.path,
+            media_type="application/pdf",
+            filename=filing.name,
+            content_disposition_type="inline",
         )

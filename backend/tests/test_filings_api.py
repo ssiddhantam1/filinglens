@@ -134,3 +134,19 @@ def test_jobs_interrupted_by_a_restart_are_marked_failed(settings):
 
     assert body["status"] == "failed"
     assert "interrupted" in body["error"].lower()
+
+
+def test_the_uploaded_pdf_can_be_opened_only_by_its_owner(settings):
+    client = client_for(settings)
+    filing_id = upload(client).json()["filing_id"]
+
+    response = client.get(f"/filings/{filing_id}/file")
+
+    assert response.content == PDF_BYTES
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"].startswith("inline")
+    with make_session_factory(settings).begin() as session:
+        other = User(id=uuid.uuid4())
+        session.add(other)
+    cast(FastAPI, client.app).dependency_overrides[current_user] = lambda: other.id
+    assert client.get(f"/filings/{filing_id}/file").status_code == 404

@@ -1,0 +1,96 @@
+:root {
+  color-scheme: light dark;
+  --line: color-mix(in srgb, CanvasText 18%, transparent);
+  --accent: light-dark(#1d4ed8, #93b4ff);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+body {
+  margin: 0;
+}
+main {
+  display: grid;
+  grid-template-columns: 18rem 1fr;
+  gap: 1.5rem;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+header {
+  grid-column: 1 / -1;
+  border-bottom: 1px solid var(--line);
+}
+h1,
+header p {
+  margin: 0 0 0.5rem;
+}
+.upload input {
+  display: block;
+  max-width: 100%;
+  margin-top: 0.25rem;
+}
+.filings ul {
+  padding: 0;
+  list-style: none;
+}
+.filings li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.filings small {
+  flex-basis: 100%;
+}
+.status.done {
+  color: light-dark(#15803d, #86efac);
+}
+.status.failed,
+[role="alert"] {
+  color: light-dark(#b91c1c, #fca5a5);
+}
+article {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.75rem;
+}
+.answer {
+  white-space: pre-wrap;
+}
+.citation {
+  margin: 0 0.1rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--accent);
+  font-size: 0.75rem;
+  vertical-align: super;
+  cursor: pointer;
+}
+aside {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.75rem;
+}
+aside blockquote {
+  margin: 0 0 0.5rem;
+}
+aside a {
+  color: var(--accent);
+}
+.chat form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.chat form input {
+  flex: 1;
+  padding: 0.5rem;
+}
+@media (max-width: 40rem) {
+  main {
+    grid-template-columns: 1fr;
+  }
+}

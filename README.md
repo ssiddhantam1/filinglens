@@ -15,7 +15,7 @@ cp .env.example .env
 ```
 
 ```bash
-npm install
+npm install && npm install --prefix frontend
 ```
 
 ```bash
@@ -27,6 +27,14 @@ Run the API from `backend/`:
 ```bash
 uv run uvicorn --factory app.main:create_app --reload
 ```
+
+Run the web app from `frontend/`, then open the address it prints:
+
+```bash
+npm run dev
+```
+
+The first upload downloads Docling's layout models. Answering needs your own Groq or OpenRouter key and a Cloudflare account id and token in `.env`.
 
 Tests use the `filinglens_test` database, which they wipe:
 
