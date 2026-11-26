@@ -4,8 +4,8 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Joins submissions and figures, keeping filer, period, tag, unit, value and accession
-- [ ] A fact repeated across quarters keeps the latest filing
-- [ ] Handles files with and without the segments column
+- [x] Joins submissions and figures, keeping filer, period, tag, unit, value and accession
+- [x] A fact repeated across quarters keeps the latest filing
+- [x] Handles files with and without the segments column

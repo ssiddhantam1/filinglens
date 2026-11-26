@@ -4,8 +4,8 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Routes: documents, table, web, direct; unreadable replies fall back to documents
-- [ ] Weak Evidence retries Retrieval once with a better search, then Web search
-- [ ] A failing small model never fails the Answer
+- [x] Routes: documents, table, web, direct; unreadable replies fall back to documents
+- [x] Weak Evidence retries Retrieval once with a better search, then Web search
+- [x] A failing small model never fails the Answer

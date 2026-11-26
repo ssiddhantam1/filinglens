@@ -4,8 +4,8 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] ddgs behind a Provider interface
-- [ ] Only public http and https addresses are cited
-- [ ] Web text is treated as data; a search failure does not fail the Answer
+- [x] ddgs behind a Provider interface
+- [x] Only public http and https addresses are cited
+- [x] Web text is treated as data; a search failure does not fail the Answer
