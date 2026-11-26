@@ -386,3 +386,60 @@ def test_the_verifier_is_told_what_evidence_was_left_out(settings, monkeypatch):
 
     [check] = small.asked("Check an answer")
     assert "left out for length: [3]" in check[1]["content"]
+
+
+NOW_QUESTIONS = [
+    "What is Entergy's current CEO's name",
+    "Who is the current chief executive of Entergy?",
+    "Who runs Entergy currently?",
+    "What is Entergy's stock price today?",
+    "Any latest news about Entergy?",
+]
+
+# Words about the present that are ordinary accounting terms, answered from the Filings.
+FILING_QUESTIONS = [
+    "What were total current liabilities in 2016?",
+    "How much was the current portion of long-term debt?",
+    "What were currently maturing long-term debt amounts in 2004?",
+    "What was current income tax expense?",
+    "How did the present value of the obligation change?",
+]
+
+
+@pytest.mark.parametrize("question", NOW_QUESTIONS)
+def test_a_question_about_the_present_also_searches_the_web(settings, question):
+    web = FakeWeb("Entergy's chief executive is A. Person.")
+
+    result = done(ask(client_with_filing(settings, web=web), question))
+
+    assert result["routes"] == ["filings", "web"]
+    assert web.queries == [question]
+
+
+@pytest.mark.parametrize("question", FILING_QUESTIONS)
+def test_accounting_words_about_the_present_stay_in_the_filings(settings, question):
+    web = FakeWeb("News.")
+
+    result = done(ask(client_with_filing(settings, web=web), question))
+
+    assert result["routes"] == ["filings"]
+    assert web.queries == []
+
+
+def test_a_question_about_the_present_reaches_the_web_when_the_small_model_fails(settings):
+    small = FakeSmallChat(error=ProviderError("Rate limited."))
+    web = FakeWeb("News.")
+
+    result = done(ask(client_with_filing(settings, small_chat=small, web=web), NOW_QUESTIONS[0]))
+
+    assert result["routes"] == ["filings", "web"]
+    assert "routing" in result["skipped"]
+    assert web.queries == [NOW_QUESTIONS[0]]
+
+
+def test_with_web_search_off_a_question_about_the_present_uses_the_filings(settings):
+    off = settings.model_copy(update={"web_search": False})
+
+    result = done(ask(client_with_filing(off), NOW_QUESTIONS[0]))
+
+    assert result["routes"] == ["filings"]

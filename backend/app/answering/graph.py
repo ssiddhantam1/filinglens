@@ -20,6 +20,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.answering import judge
 from app.answering.citations import resolve_citations
+from app.answering.now import asks_about_now
 from app.answering.prompt import build_prompt
 from app.core.config import Settings
 from app.evidence import Evidence
@@ -106,6 +107,19 @@ class Agent:
     # Nodes
 
     def _route(self, state: State) -> State:
+        chosen = self._choose_routes(state)
+        routes = chosen["routes"]
+        # Filings cannot say how things stand today. Judged from the words, so that it also
+        # holds when the router is unavailable or misses it.
+        if (
+            routes != ["direct"]
+            and "web" in self._available()
+            and asks_about_now(state["question"])
+        ):
+            chosen["routes"] = [*[r for r in routes if r != "web"], "web"]
+        return chosen
+
+    def _choose_routes(self, state: State) -> State:
         start: State = {"found": {}, "skipped": [], "reranked": False, "searched_again": False}
         available = self._available()
         if not self._settings.agent or available == ["filings"]:

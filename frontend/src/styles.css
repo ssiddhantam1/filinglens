@@ -37,3 +37,28 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* Answers are Markdown, whose elements Tailwind otherwise leaves unstyled. */
+@layer components {
+  .answer > * + * {
+    @apply mt-3;
+  }
+  .answer :is(h1, h2, h3, h4) {
+    @apply font-semibold;
+  }
+  .answer ul {
+    @apply list-disc pl-5;
+  }
+  .answer ol {
+    @apply list-decimal pl-5;
+  }
+  .answer table {
+    @apply block overflow-x-auto text-sm;
+  }
+  .answer :is(th, td) {
+    @apply border border-border px-2 py-1 text-left;
+  }
+  .answer pre {
+    @apply overflow-x-auto rounded-md bg-muted p-3 text-sm;
+  }
+}

@@ -9,6 +9,12 @@ class ProviderError(Exception):
     """A Provider could not do the work. The message is safe to show the analyst."""
 
 
+RATE_LIMITED = (
+    "The AI models are rate limited right now, as the free usage limit may be used up. "
+    "Please try again later."
+)
+
+
 class BudgetExhausted(ProviderError):
     """Today's free Budget is used up."""
 

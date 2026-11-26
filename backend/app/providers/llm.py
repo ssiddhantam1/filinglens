@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from app.providers.base import ChatMessage, ChatModel, ProviderError
+from app.providers.base import RATE_LIMITED, ChatMessage, ChatModel, ProviderError
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,8 @@ class OpenAICompatibleChat:
                 "POST", "chat/completions", json=body, headers=headers
             ) as response:
                 if response.status_code == 429:
-                    raise _RateLimited(f"{self._name} refused (status 429).", _seconds(response))
+                    log.warning("%s refused (status 429).", self._name)
+                    raise _RateLimited(RATE_LIMITED, _seconds(response))
                 if not response.is_success:
                     raise ProviderError(f"{self._name} refused (status {response.status_code}).")
                 for line in response.iter_lines():

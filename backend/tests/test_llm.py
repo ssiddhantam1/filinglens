@@ -81,7 +81,7 @@ def test_does_not_wait_longer_than_allowed(wait, max_wait):
         sleep=lambda _: None,
     )
 
-    with pytest.raises(ProviderError, match="429"):
+    with pytest.raises(ProviderError, match="rate limited"):
         list(model.stream(QUESTION))
 
 
@@ -139,8 +139,12 @@ def test_reports_failure_when_every_provider_refuses():
         [chat(name, lambda _: httpx.Response(429)) for name in ("Groq", "OpenRouter")]
     )
 
-    with pytest.raises(ProviderError, match="OpenRouter"):
+    with pytest.raises(ProviderError) as refused:
         list(model.stream(QUESTION))
+    assert str(refused.value) == (
+        "The AI models are rate limited right now, as the free usage limit may be used up. "
+        "Please try again later."
+    )
 
 
 def test_an_error_inside_a_started_stream_is_not_retried_elsewhere():

@@ -1,6 +1,7 @@
 import { SendHorizontal } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
+import { AnswerText } from "./AnswerText";
 import { askQuestion, type Checks, type Citation, readConversation, Refused } from "./api";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -168,25 +169,12 @@ function Answer({ exchange }: { exchange: Exchange }) {
               </ol>
             </details>
           )}
-          {/* Split on markers so each one that resolves becomes a button. */}
-          <p className="leading-relaxed break-words whitespace-pre-wrap">
-            {exchange.answer.split(/(\[\d+\])/).map((part, i) => {
-              const marker = Number(/^\[(\d+)\]$/.exec(part)?.[1]);
-              return exchange.citations.some((c) => c.marker === marker) ? (
-                <button
-                  key={i}
-                  className="mx-0.5 cursor-pointer rounded-full border border-primary px-1.5 align-super text-xs text-primary outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-primary aria-expanded:text-primary-foreground"
-                  aria-label={`Citation ${marker}`}
-                  aria-expanded={open === marker}
-                  onClick={() => setOpen(open === marker ? undefined : marker)}
-                >
-                  {marker}
-                </button>
-              ) : (
-                part
-              );
-            })}
-          </p>
+          <AnswerText
+            text={exchange.answer}
+            markers={exchange.citations.map((c) => c.marker)}
+            open={open}
+            onCite={(marker) => setOpen(open === marker ? undefined : marker)}
+          />
           {exchange.checks && <Flags {...exchange.checks} />}
           {exchange.error && (
             <p role="alert" className="text-sm text-destructive">
