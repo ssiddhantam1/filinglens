@@ -31,6 +31,10 @@ _Avoid_: Query, prompt
 The reply to a Question, in which claims carry Citations.
 _Avoid_: Response, completion
 
+**Conversation**:
+A series of Questions and their Answers that the analyst keeps together. Earlier ones do not yet influence later Answers.
+_Avoid_: Thread, session, chat
+
 **Evidence**:
 One passage, table row or web snippet that can support a claim, together with its Source location and, where it states a figure, the exact value and unit.
 _Avoid_: Context, source, result, hit

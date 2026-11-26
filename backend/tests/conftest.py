@@ -5,13 +5,17 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from dotenv import dotenv_values
 from sqlalchemy import create_engine, make_url, text
 
-from app.core.config import Settings
+from app.core.config import REPO_ROOT, Settings
 from app.db.models import DEFAULT_USER_ID
 
-TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://localhost/filinglens_test"
+# Also read from `.env`, so each worktree can wipe a test database of its own.
+TEST_DATABASE_URL = (
+    os.environ.get("TEST_DATABASE_URL")
+    or dotenv_values(REPO_ROOT / ".env").get("TEST_DATABASE_URL")
+    or "postgresql+psycopg://localhost/filinglens_test"
 )
 
 
