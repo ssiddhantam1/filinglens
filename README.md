@@ -4,6 +4,8 @@ A research assistant over public-company filings, with every claim traced to its
 
 ## Quick start with Docker
 
+Needs Docker with the Compose and Buildx plugins. On a Mac without Docker Desktop: `brew install colima docker docker-compose docker-buildx`, follow Homebrew's note about `cliPluginsExtraDirs`, then run `colima start`.
+
 ```bash
 docker compose up --build
 ```
