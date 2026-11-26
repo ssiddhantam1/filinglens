@@ -4,8 +4,8 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Events: step, generating, done, error
-- [ ] Agent can be turned off by config (the plain path)
-- [ ] The UI step list follows step events
+- [x] Events: step, generating, done, error
+- [x] Agent can be turned off by config (the plain path)
+- [x] The UI step list follows step events

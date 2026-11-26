@@ -4,9 +4,9 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Only one read-only SELECT over the one table; no file or network access
-- [ ] Time and row limits
-- [ ] One retry with the error
-- [ ] Evidence carries the query, exact values, units and a link to the filing
+- [x] Only one read-only SELECT over the one table; no file or network access
+- [x] Time and row limits
+- [x] One retry with the error
+- [x] Evidence carries the query, exact values, units and a link to the filing

@@ -4,10 +4,10 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Units, scale words and parentheses are normalised
-- [ ] Tolerance is half the last shown digit
-- [ ] Web-only matches are never verified
-- [ ] One retry, then an "unverified figure" flag, saved with the Answer
-- [ ] A small model checks that claims are supported
+- [x] Units, scale words and parentheses are normalised
+- [x] Tolerance is half the last shown digit
+- [x] Web-only matches are never verified
+- [x] One retry, then an "unverified figure" flag, saved with the Answer
+- [x] A small model checks that claims are supported
