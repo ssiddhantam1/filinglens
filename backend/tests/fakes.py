@@ -143,4 +143,6 @@ def fake_providers(**overrides: Any) -> Providers:
         "small_chat": FakeSmallChat(),
         "web": FakeWeb(),
     }
-    return Providers(**{**parts, **overrides})
+    parts.update(overrides)
+    parts.setdefault("sql_chat", parts["chat"])
+    return Providers(**parts)

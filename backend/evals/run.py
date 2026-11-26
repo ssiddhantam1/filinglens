@@ -13,7 +13,7 @@ import re
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,7 @@ TOLERANCE = 0.01  # allows the usual rounding to one decimal place
 ATTEMPTS = 3  # the free per-minute limit may need waiting out
 RERANK_SKIPPED = "Reranking was skipped, so this would not measure hybrid search."
 # Parts of the agent that, silently passed over, would leave it unmeasured.
-REQUIRED = ("routing", "grading", "verification", "rewrite")
+REQUIRED = ("routing", "grading", "table", "verification", "rewrite")
 MODES: dict[str, dict[str, Any]] = {
     "dense": {"retrieval_mode": "dense", "agent": False},
     "hybrid": {"retrieval_mode": "hybrid", "agent": False},
@@ -94,6 +94,25 @@ def _numbers(text: str) -> list[float]:
     text = text.replace("−", "-").replace(",", "")
     text = re.sub(r"\(\$?(\d+(?:\.\d+)?)\)", r"-\1", text)  # (7.4) means -7.4
     return [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
+
+
+def save_results(path: Path, results: Mapping[str, Sequence[Result]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    plain = {mode: [asdict(r) for r in found] for mode, found in results.items()}
+    path.write_text(json.dumps(plain, indent=2))
+
+
+def load_results(path: Path) -> dict[str, list[Result]]:
+    if not path.is_file():
+        return {}
+    saved = json.loads(path.read_text())
+    return {mode: [_result(fields) for fields in found] for mode, found in saved.items()}
+
+
+def _result(fields: dict[str, Any]) -> Result:
+    # JSON turns tuples into lists.
+    values: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in fields.items()}
+    return Result(**values)
 
 
 def ingest(app: FastAPI, pages: Mapping[str, Path]) -> None:
@@ -195,6 +214,10 @@ def main() -> None:
     parser.add_argument("--modes", nargs="+", choices=MODES, default=["hybrid", "agent"])
     parser.add_argument("--questions", type=Path, default=HERE / "questions.jsonl")
     parser.add_argument("--no-web", action="store_true", help="the agent without Web search")
+    parser.add_argument("--model", help="the Groq model that writes Answers and queries")
+    parser.add_argument(
+        "--resume", action="store_true", help="keep the results saved by an earlier, stopped run"
+    )
     parser.add_argument("--database-url", default="postgresql+psycopg://localhost/filinglens_eval")
     arguments = parser.parse_args()
 
@@ -207,6 +230,8 @@ def main() -> None:
     }
     if arguments.no_web:
         update["web_search"] = False
+    if arguments.model:
+        update["groq_model"] = arguments.model
     base = settings.model_copy(update=update)
     migrations = Config(str(HERE.parent / "alembic.ini"))
     migrations.set_main_option("sqlalchemy.url", base.database_url)
@@ -224,22 +249,31 @@ def main() -> None:
     providers = replace(
         providers,
         chat=groq_chat(base, max_wait=65),
-        small_chat=groq_chat(base, small=True, max_wait=65),
+        sql_chat=groq_chat(base, "sql", max_wait=65),
+        small_chat=groq_chat(base, "small", max_wait=65),
     )
 
-    output = folder / f"last-run-{arguments.questions.stem}.json"
+    name = "-".join(
+        ["last-run", arguments.questions.stem, *(base.groq_model.split("/")[-1:])]
+        + (["no-web"] if arguments.no_web else [])
+    )
+    output = folder / f"{name}.json"
+    saved = load_results(output) if arguments.resume else {}
     scores: dict[str, Scorecard] = {}
     for mode in arguments.modes:
         app = create_app(base.model_copy(update=MODES[mode]), providers=providers)
         ingest(app, pages)
-        scores[mode] = evaluate(app, questions, not arguments.retrieval_only, arguments.pause)
-        output.write_text(
-            json.dumps(
-                {name: [r.__dict__ for r in card.results] for name, card in scores.items()},
-                indent=2,
-            )
-        )
-        print(_row(mode, scores[mode]), file=sys.stderr)
+        done = saved.setdefault(mode, [])
+        for question in questions:
+            if any(result.id == question.id for result in done):
+                continue
+            if not arguments.retrieval_only and done:
+                time.sleep(arguments.pause)
+            card = evaluate(app, [question], not arguments.retrieval_only, arguments.pause)
+            done += card.results
+            save_results(output, saved)  # after each, so a stopped run can be resumed
+            print(f"{mode} {question.id} correct={card.results[0].correct}", file=sys.stderr)
+        scores[mode] = Scorecard(done)
 
     print(f"{'mode':8} {'hit rate':>8} {'correct':>8}")
     for mode, card in scores.items():

@@ -53,16 +53,27 @@ Companies use different revenue tags, so match revenue with tag IN (...).
 
 Rules:
 - Unless a subsidiary is asked about, keep coregistrant = ''.
+- Match a company from the start of its name, such as company ILIKE 'FORD MOTOR%', using the
+  names listed below when one fits. Registered names often drop "The" and add "INC" or "CORP".
+- Ask only for the periods the question needs, so every company asked about fits in the rows.
+- Return the filed figures themselves, one per row, even when the question asks for a
+  difference, ratio or growth: whoever reads the rows does that arithmetic. Compute in SQL only
+  to rank or filter across many companies, and then select the figures you computed from too.
+- Never add different tags together: they overlap. For total revenue ask for every revenue tag
+  and keep them as separate rows.
+- For a fiscal year use form = '10-K' and quarters = 4, or quarters = 0 for a balance. Fiscal
+  years end in different months, so filter period_end by a range of dates.
 - Return at most {limit} rows, and only the columns needed to answer.
-- Always select company, tag, period_end, unit, cik and accession with each figure.
+- Always select company, tag, period_end, unit, cik and accession with each filed figure.
 - Name a column holding a filed amount "value". Name computed columns for what they are.
 - The figures come from reports filed {first} to {last}, which also repeat earlier years.
+Company names in the data that may be meant: {companies}
 Reply with the SQL only."""
 
 
 class TableQuery:
     def __init__(
-        self, database: Path, chat: ChatModel, row_limit: int = 20, timeout: float = 10
+        self, database: Path, chat: ChatModel, row_limit: int = 30, timeout: float = 10
     ) -> None:
         self._database, self._chat = database, chat
         self._row_limit, self._timeout = row_limit, timeout
@@ -92,6 +103,7 @@ class TableQuery:
                 PROMPT.replace("{limit}", str(self._row_limit))
                 .replace("{first}", str(first))
                 .replace("{last}", str(last))
+                .replace("{companies}", "; ".join(_companies(connection, question)) or "unknown")
             )
             messages: list[ChatMessage] = [
                 {"role": "system", "content": system},
@@ -131,6 +143,55 @@ class TableQuery:
             return [column[0] for column in cursor.description or []], rows
         finally:
             timer.cancel()
+
+
+# Words that start a sentence or a period rather than a company's name.
+_NOT_NAMES = {
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "of",
+    "in",
+    "by",
+    "for",
+    "what",
+    "which",
+    "who",
+    "how",
+    "did",
+    "does",
+    "was",
+    "were",
+    "is",
+    "are",
+    "between",
+    "compare",
+    "fiscal",
+}
+_MATCHES = 4  # names offered for each one the Question seems to mention
+
+
+def _companies(connection: duckdb.DuckDBPyConnection, question: str) -> list[str]:
+    """Registered names that start like the capitalised words in the Question."""
+    found: dict[str, None] = {}
+    for run in re.findall(r"[A-Z][\w&.\-]*(?:'s)?(?:\s+[A-Z&][\w&.\-]*(?:'s)?)*", question):
+        words = [w.removesuffix("'s") for w in run.split()]
+        while words and words[0].lower() in _NOT_NAMES:
+            words.pop(0)
+        while words:
+            # Shortest names first: the parent company before its subsidiaries.
+            matches = connection.execute(
+                f"SELECT DISTINCT company FROM {TABLE} WHERE company ILIKE ? "
+                "ORDER BY length(company), company LIMIT ?",
+                [" ".join(words).replace("%", "").replace("_", "") + "%", _MATCHES],
+            ).fetchall()
+            if matches:
+                found.update(dict.fromkeys(name for [name] in matches))
+                break
+            words.pop()  # "Intel Research" is not a company; "Intel" is
+    return list(found)[:12]
 
 
 def _sql_in(reply: str) -> str:

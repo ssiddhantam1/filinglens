@@ -8,7 +8,15 @@ from app.db.models import IngestionJob
 from app.ingestion.blocks import TextBlock
 from app.main import create_app
 from app.providers.base import ProviderError
-from evals.run import EvalQuestion, evaluate, ingest, is_correct
+from evals.run import (
+    EvalQuestion,
+    Result,
+    evaluate,
+    ingest,
+    is_correct,
+    load_results,
+    save_results,
+)
 from tests.fakes import FakeChat, FakeParser, FakeReranker, FakeSmallChat, fake_providers
 
 
@@ -87,6 +95,15 @@ def test_a_question_no_filing_answers_has_no_hit_rate(settings, tmp_path):
     report = evaluate(loaded(app, tmp_path), [EvalQuestion("q1", "Net sales?", "", [1.0])])
 
     assert (report.hit_rate, report.correct_rate) == (None, 0.0)
+
+
+def test_saved_results_can_be_read_back_to_resume_a_run(tmp_path):
+    results = {"agent": [Result("q1", None, True, "5 [1].", ("table",), (), ({"text": "5"},))]}
+
+    save_results(tmp_path / "run.json", results)
+
+    assert load_results(tmp_path / "run.json") == results
+    assert load_results(tmp_path / "missing.json") == {}
 
 
 def test_a_figure_repeated_from_the_question_does_not_count():

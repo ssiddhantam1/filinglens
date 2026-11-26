@@ -136,6 +136,26 @@ def test_evidence_that_stays_weak_turns_to_the_web_once(settings):
     assert web.queries == ["hardware segment 2019"]
 
 
+def test_weak_evidence_tries_the_sec_data_before_the_web(with_sec_data):
+    web = FakeWeb("News.")
+    chat = FakeChat(replies=[SQL, "Revenue was $13,535 million [1]."])
+    small = FakeSmallChat(grade=[WEAK, WEAK, ENOUGH])
+
+    events = ask(client_with_filing(with_sec_data, chat=chat, small_chat=small, web=web))
+
+    assert steps(events)[3:8] == ["search_again", "grade", "table", "grade", "write"]
+    assert web.queries == []
+
+
+def test_the_router_is_told_which_reports_were_uploaded(settings):
+    small = FakeSmallChat()
+
+    ask(client_with_filing(settings, small_chat=small))
+
+    [router] = small.asked("You route")
+    assert "acme.pdf" in router[0]["content"]
+
+
 def test_with_web_search_off_weak_evidence_is_still_answered(settings):
     web = FakeWeb("News.")
     off = settings.model_copy(update={"web_search": False})

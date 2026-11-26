@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,21 +15,30 @@ from app.providers.web import DdgsSearcher
 class Providers:
     embedder: Embedder
     reranker: Reranker
-    chat: ChatModel  # writes Answers and table queries
+    chat: ChatModel  # writes Answers
+    sql_chat: ChatModel  # writes table queries
     small_chat: ChatModel  # routes, grades and verifies
     web: WebSearcher
 
 
-def groq_chat(settings: Settings, small: bool = False, max_wait: float = 0) -> OpenAICompatibleChat:
+# "answer" is the Baseline's model call and keeps its settings. The others are the agent's.
+Task = Literal["answer", "sql", "small"]
+
+
+def groq_chat(settings: Settings, task: Task = "answer", max_wait: float = 0) -> ChatModel:
     return OpenAICompatibleChat(
         "Groq",
         settings.groq_base_url,
         settings.groq_api_key.get_secret_value(),
-        settings.groq_small_model if small else settings.groq_model,
-        settings.max_small_tokens if small else settings.max_answer_tokens,
-        reasoning_effort="low" if small else None,
+        settings.groq_small_model if task == "small" else settings.groq_model,
+        _max_tokens(settings, task),
+        reasoning_effort=None if task == "answer" else "low",
         max_wait=max_wait,
     )
+
+
+def _max_tokens(settings: Settings, task: Task) -> int:
+    return settings.max_small_tokens if task == "small" else settings.max_answer_tokens
 
 
 def real_providers(settings: Settings, sessions: sessionmaker[Session]) -> Providers:
@@ -39,20 +49,21 @@ def real_providers(settings: Settings, sessions: sessionmaker[Session]) -> Provi
         budget=DailyBudget(sessions, "cloudflare", settings.cloudflare_daily_neurons),
     )
 
-    def with_fallback(small: bool) -> FallbackChat:
+    def with_fallback(task: Task) -> FallbackChat:
         openrouter = OpenAICompatibleChat(
             "OpenRouter",
             settings.openrouter_base_url,
             settings.openrouter_api_key.get_secret_value(),
             settings.openrouter_model,
-            settings.max_small_tokens if small else settings.max_answer_tokens,
+            _max_tokens(settings, task),
         )
-        return FallbackChat([groq_chat(settings, small), openrouter])
+        return FallbackChat([groq_chat(settings, task), openrouter])
 
     return Providers(
         embedder=cloudflare,
         reranker=cloudflare,
-        chat=with_fallback(small=False),
-        small_chat=with_fallback(small=True),
+        chat=with_fallback("answer"),
+        sql_chat=with_fallback("sql"),
+        small_chat=with_fallback("small"),
         web=DdgsSearcher(),
     )

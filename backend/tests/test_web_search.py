@@ -55,6 +55,15 @@ def test_long_snippets_are_shortened_and_results_limited():
     assert len(found[0].text) == 600
 
 
+def test_a_refused_search_is_tried_again():
+    clients = [
+        FakeClient(error=DDGSException("No results found.")),
+        FakeClient([{"title": "News", "href": "https://example.com", "body": "Sales."}]),
+    ]
+
+    assert len(web_evidence(DdgsSearcher(lambda: clients.pop(0)), "q", 3)) == 1
+
+
 def test_a_search_failure_is_a_provider_error():
     failing = DdgsSearcher(lambda: FakeClient(error=DDGSException("rate limited")))
 

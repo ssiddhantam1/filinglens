@@ -15,7 +15,7 @@ from rank_bm25 import BM25Okapi
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
-from app.db.models import ChunkRecord
+from app.db.models import ChunkRecord, Filing
 from app.evidence import Evidence
 from app.providers.base import Embedder, ProviderError, Reranker
 from app.retrieval.index import VectorIndex
@@ -57,6 +57,22 @@ class Retrieval:
         self._embedder, self._reranker = embedder, reranker
         self._mode: Mode = mode
         self._min_dense_score, self._min_rerank_score = min_dense_score, min_rerank_score
+
+    def filing_names(self, user_id: uuid.UUID) -> list[str]:
+        """The names of the user's Filings that can be searched, newest first."""
+        with self._sessions() as session:
+            return list(
+                session.scalars(
+                    select(Filing.name)
+                    .where(
+                        Filing.user_id == user_id,
+                        select(ChunkRecord.id)
+                        .where(ChunkRecord.filing_id == Filing.id, ChunkRecord.indexed)
+                        .exists(),
+                    )
+                    .order_by(Filing.created_at.desc())
+                )
+            )
 
     def retrieve(self, question: str, user_id: uuid.UUID, k: int) -> Retrieved:
         """The Evidence from the k best Chunks, and how well it matches."""

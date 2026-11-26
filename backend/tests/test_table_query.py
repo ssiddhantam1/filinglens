@@ -35,6 +35,18 @@ def test_each_result_row_becomes_evidence_with_exact_values(database):
     )
 
 
+@pytest.mark.parametrize(
+    "question",
+    ["What was Acme's revenue?", "How did The Acme Corporation Revenue change?"],
+)
+def test_the_model_is_given_the_registered_names_the_question_may_mean(database, question):
+    chat = FakeChat(GOOD)
+
+    TableQuery(database, chat).ask(question)
+
+    assert "may be meant: ACME CORP\n" in chat.calls[0][0]["content"]
+
+
 def test_computed_columns_carry_no_unit(database):
     sql = "SELECT company, max(value) / min(value) - 1 AS growth FROM facts GROUP BY company"
 

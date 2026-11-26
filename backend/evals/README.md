@@ -40,5 +40,7 @@ query works.
 
 Answers come from the Groq models alone, with no fallback, so runs are comparable. The script
 waits between Questions and waits out the free per-minute limit. A run in which the agent passed
-over routing, grading, verification or a rewrite is retried, then refused. Free daily limits
-allow only a few full runs.
+over routing, grading, Table query, verification or a rewrite is retried, then refused. Free daily limits
+allow only a few full runs: results are saved after each Question, and `--resume` carries on a
+stopped run. `--model` swaps the Groq model for both modes, which gives a fair comparison between
+them but numbers that cannot be set against another model's.

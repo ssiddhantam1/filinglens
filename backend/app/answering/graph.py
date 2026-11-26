@@ -1,6 +1,7 @@
 """The agent: a LangGraph graph from a Question to a checked Answer.
 
-route -> search -> grade -> [search again -> web] -> write -> check -> [write once more]
+route -> search -> grade -> [search the Filings again, then SEC data, then the web]
+      -> write -> check -> [write once more]
 
 With the agent off it is the plain path: search the Filings, then write.
 Every step the analyst sees is emitted by `_step`.
@@ -77,12 +78,13 @@ class State(TypedDict, total=False):
 class Agent:
     def __init__(self, retrieval: Retrieval, providers: Providers, settings: Settings) -> None:
         self._retrieval, self._providers, self._settings = retrieval, providers, settings
-        self._table = TableQuery(settings.sec_database, providers.chat)
+        self._table = TableQuery(settings.sec_database, providers.sql_chat)
         graph = StateGraph(State)
         graph.add_node("route", self._route)
         graph.add_node("search", self._search)
         graph.add_node("grade", self._grade)
         graph.add_node("search_again", self._search_again)
+        graph.add_node("table", self._try_table)
         graph.add_node("web", self._web)
         graph.add_node("write", self._write)
         graph.add_node("check", self._check)
@@ -94,6 +96,7 @@ class Agent:
         graph.add_edge("search", "grade")
         graph.add_conditional_edges("grade", self._after_grading)
         graph.add_edge("search_again", "grade")
+        graph.add_edge("table", "grade")
         graph.add_edge("web", "write")
         graph.add_edge("write", "check")
         graph.add_conditional_edges("check", self._after_checking)
@@ -109,7 +112,12 @@ class Agent:
             return {**start, "routes": ["documents"]}
         _step("route", "Choosing where to look")
         try:
-            routes = judge.route(self._providers.small_chat, state["question"], available)
+            routes = judge.route(
+                self._providers.small_chat,
+                state["question"],
+                available,
+                self._retrieval.filing_names(state["user_id"]),
+            )
         except ProviderError as error:
             log.warning("Routing skipped: %s", error)
             return {**start, "routes": ["documents"], "skipped": ["routing"]}
@@ -141,8 +149,10 @@ class Agent:
             return "write"
         if self._next_search(state):
             return "search_again"
-        if "web" in self._available() and "web" not in state["found"]:
-            return "web"
+        untried = [name for name in self._available() if name not in state["found"]]
+        for source in ("table", "web"):
+            if source in untried:
+                return source
         return "write"
 
     def _next_search(self, state: State) -> bool:
@@ -160,6 +170,13 @@ class Agent:
         }
         words = state.get("search") or state["question"]
         self._gather("documents", words, state, update)
+        return update
+
+    def _try_table(self, state: State) -> State:
+        _step("table", "Looking in SEC financial data")
+        update: State = {"found": dict(state["found"]), "skipped": list(state["skipped"])}
+        # The Question itself: the grader's search words are written for the Filings.
+        self._gather("table", state["question"], state, update)
         return update
 
     def _web(self, state: State) -> State:
