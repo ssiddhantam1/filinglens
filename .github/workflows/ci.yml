@@ -55,7 +55,7 @@ jobs:
       - run: docker compose up --build --wait --wait-timeout 300
       # Through the web server: an account can be made, and it holds the sample Filings.
       - run: |
-          curl --fail --silent --show-error --cookie-jar jar \
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --cookie-jar jar \
             --header 'Content-Type: application/json' \
             --data '{"email": "ci@example.test", "password": "ci-only-password"}' \
             http://localhost:8080/api/auth/register

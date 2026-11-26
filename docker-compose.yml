@@ -12,7 +12,8 @@ services:
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "filinglens", "-d", "filinglens"]
+      # Over TCP, which the temporary server of the very first start does not answer.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "filinglens", "-d", "filinglens"]
       interval: 3s
       retries: 20
 

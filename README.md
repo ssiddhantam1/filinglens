@@ -8,7 +8,7 @@ A research assistant over public-company filings, with every claim traced to its
 docker compose up --build
 ```
 
-Open http://localhost:8080 and create an account. The first account holds a small sample corpus: pages of Entergy's annual reports ([source and licence](sample/README.md)). To ask Questions, copy `.env.example` to `.env`, add your Provider keys and start again. The first build downloads a few GB, and the first upload downloads Docling's layout models.
+Open http://localhost:8080 (set `WEB_PORT` for another port) and create an account. The first account holds a small sample corpus: pages of Entergy's annual reports ([source and licence](sample/README.md)). To ask Questions, copy `.env.example` to `.env`, add your Provider keys and start again. The first build downloads a few GB, and the first upload downloads Docling's layout models.
 
 For SEC financial data (see [The agent](#the-agent)), put a quarter's ZIP in `data/sec/` and run:
 

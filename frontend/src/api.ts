@@ -71,12 +71,25 @@ export async function signOut(): Promise<void> {
   await checked(await fetch("/api/auth/logout", { method: "POST" }));
 }
 
+/** A refusal from the server, with its status. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function checked(response: Response): Promise<Response> {
   if (response.ok) return response;
   if (response.status === 401) sessionEnded();
   const body = await response.json().catch(() => null);
   const detail = typeof body?.detail === "string" ? body.detail : null;
-  throw new Error(detail ?? `The server answered with status ${response.status}.`);
+  throw new Refused(
+    detail ?? `The server answered with status ${response.status}.`,
+    response.status,
+  );
 }
 
 export async function listFilings(): Promise<Filing[]> {

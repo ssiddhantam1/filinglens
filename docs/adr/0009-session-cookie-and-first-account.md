@@ -1,0 +1,3 @@
+# Sessions are a signed token in a cookie, and the first account takes over the default user
+
+A session is a JWT in an HttpOnly, SameSite=Strict cookie rather than a header the web app attaches, because a Filing page opens in a new tab, where no header can be added, and page scripts then never hold the token. There is no server-side session list, so signing out only removes the cookie and a copied token stays good until it expires. The first account to register takes over the default user from ADR 0005, so nothing uploaded before accounts existed, including the sample corpus, is migrated or re-indexed. The cost is that whoever registers first on a shared installation owns those records.

@@ -1,4 +1,4 @@
-# 02: Chat history
+# 02: Conversation history
 
 **What to build:** Questions are kept in Conversations. The analyst starts a new one, reopens an old one with its Citations and checks, and deletes one.
 
