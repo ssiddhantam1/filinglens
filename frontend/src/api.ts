@@ -34,8 +34,40 @@ export type AnswerEvent =
   | ({ type: "done"; answer_id: string; content: string; citations: Citation[] } & Checks)
   | { type: "error"; message: string };
 
+export type Account = { id: string; email: string };
+
+let sessionEnded = () => {};
+/** Calls `listener` whenever the server stops accepting the session. */
+export function onSessionEnd(listener: () => void) {
+  sessionEnded = listener;
+}
+
+/** The signed-in account, or null when there is none. */
+export async function currentAccount(): Promise<Account | null> {
+  const response = await fetch("/api/auth/me");
+  return response.status === 401 ? null : (await checked(response)).json();
+}
+
+export async function signIn(
+  action: "login" | "register",
+  email: string,
+  password: string,
+): Promise<Account> {
+  const response = await fetch(`/api/auth/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  return (await checked(response)).json();
+}
+
+export async function signOut(): Promise<void> {
+  await checked(await fetch("/api/auth/logout", { method: "POST" }));
+}
+
 async function checked(response: Response): Promise<Response> {
   if (response.ok) return response;
+  if (response.status === 401) sessionEnded();
   const body = await response.json().catch(() => null);
   const detail = typeof body?.detail === "string" ? body.detail : null;
   throw new Error(detail ?? `The server answered with status ${response.status}.`);

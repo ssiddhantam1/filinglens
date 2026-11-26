@@ -27,11 +27,15 @@ function streamed(text: string) {
   );
 }
 
+const ana = { id: "u1", email: "ana@example.com" };
+
 type Filing = { id: string; name: string; status: string; job_id: string };
 
 function server({ filings = [] as Filing[][], answer = "", upload = {} as object, status = 202 }) {
   let listed = 0;
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/auth/me") return Response.json(ana);
+    if (url === "/api/auth/logout") return new Response(null, { status: 204 });
     if (url === "/api/filings" && init?.method === "POST") {
       return Response.json(upload, { status });
     }
@@ -48,7 +52,7 @@ function server({ filings = [] as Filing[][], answer = "", upload = {} as object
 }
 
 async function ask(question: string) {
-  await userEvent.type(screen.getByLabelText("Question"), question);
+  await userEvent.type(await screen.findByLabelText("Question"), question);
   await userEvent.click(screen.getByRole("button", { name: "Ask" }));
 }
 
@@ -61,7 +65,7 @@ describe("Filings", () => {
     render(<App pollMs={10} />);
 
     await userEvent.upload(
-      screen.getByLabelText("Upload a Filing (PDF)"),
+      await screen.findByLabelText("Upload a Filing (PDF)"),
       new File(["%PDF-"], "acme.pdf", { type: "application/pdf" }),
     );
 
@@ -75,7 +79,7 @@ describe("Filings", () => {
     render(<App />);
 
     await userEvent.upload(
-      screen.getByLabelText("Upload a Filing (PDF)"),
+      await screen.findByLabelText("Upload a Filing (PDF)"),
       new File(["%PDF-"], "acme.pdf", { type: "application/pdf" }),
     );
 

@@ -1,7 +1,6 @@
 """The Eval script, run here with fake Providers."""
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import update
 
 from app.db.models import IngestionJob
@@ -17,7 +16,7 @@ from evals.run import (
     load_results,
     save_results,
 )
-from tests.fakes import FakeChat, FakeParser, FakeReranker, FakeSmallChat, fake_providers
+from tests.fakes import FakeChat, FakeParser, FakeReranker, FakeSmallChat, fake_providers, signed_in
 
 
 @pytest.mark.parametrize(
@@ -124,4 +123,4 @@ def test_a_page_left_half_loaded_by_a_stopped_run_is_loaded_again(settings, tmp_
 
     ingest(app, pages)
 
-    assert TestClient(app).get("/filings").json()[0]["status"] == "done"
+    assert signed_in(app).get("/filings").json()[0]["status"] == "done"

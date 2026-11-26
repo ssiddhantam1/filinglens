@@ -19,6 +19,7 @@ from tests.fakes import (
     FakeParser,
     FakeSmallChat,
     fake_providers,
+    signed_in,
 )
 
 FILING: list[Block] = [
@@ -35,7 +36,7 @@ FILING: list[Block] = [
 
 def client_with_filing(settings, blocks=FILING, **providers) -> TestClient:
     app = create_app(settings, parser=FakeParser(blocks), providers=fake_providers(**providers))
-    client = TestClient(app)
+    client = signed_in(app)
     client.post("/filings", files={"file": ("acme.pdf", PDF_BYTES, "application/pdf")})
     return client
 
@@ -157,7 +158,7 @@ def test_says_it_does_not_know_when_there_is_no_evidence(settings):
     chat = FakeChat()
     app = create_app(settings, parser=FakeParser(), providers=fake_providers(chat=chat))
 
-    events = ask(TestClient(app))
+    events = ask(signed_in(app))
 
     assert events[-1][0] == "done"
     assert "don't know" in events[-1][1]["content"]

@@ -3,20 +3,18 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.users import current_user
+from app.api.users import CurrentUser
 from app.db.models import ChunkRecord, Filing, IngestionJob
 from app.ingestion.jobs import run_ingestion
 
 router = APIRouter()
-
-CurrentUser = Annotated[uuid.UUID, Depends(current_user)]
 
 
 class JobStarted(BaseModel):

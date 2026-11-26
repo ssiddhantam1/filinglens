@@ -47,4 +47,5 @@ def settings(migrated_database: str, tmp_path: Path) -> Iterator[Settings]:
             )
         )
         connection.execute(text("DELETE FROM users WHERE id != :id"), {"id": DEFAULT_USER_ID})
+        connection.execute(text("UPDATE users SET email = NULL, password_hash = NULL"))
     engine.dispose()

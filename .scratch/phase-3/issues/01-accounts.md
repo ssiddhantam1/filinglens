@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Every Filing, job, Question and Answer route answers 401 without a valid session
-- [ ] Register, sign in, sign out and "who am I" work from the web app
-- [ ] The first account takes over the default user; later ones start empty
-- [ ] Registration can be closed by config
-- [ ] Passwords are stored hashed; tampered and expired tokens are refused
-- [ ] The Eval script still runs, as the default user
+- [x] Every Filing, job, Question and Answer route answers 401 without a valid session
+- [x] Register, sign in, sign out and "who am I" work from the web app
+- [x] The first account takes over the default user; later ones start empty
+- [x] Registration can be closed by config
+- [x] Passwords are stored hashed; tampered and expired tokens are refused
+- [x] The Eval script still runs, as the default user

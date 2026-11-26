@@ -1,6 +1,6 @@
 # FilingLens
 
-A research assistant over public-company filings, with every claim traced to its source. Phases 1 and 2 are built.
+A research assistant over public-company filings, with every claim traced to its source.
 
 ## Setup
 
@@ -35,6 +35,10 @@ npm run dev
 ```
 
 The first upload downloads Docling's layout models. Answering needs your own Groq or OpenRouter key and a Cloudflare account id and token in `.env`.
+
+## Accounts
+
+Create an account in the web app. The first account takes over everything uploaded before accounts existed; later ones start empty. Set `ALLOW_REGISTRATION=false` to stop new accounts. Sessions last `SESSION_DAYS` and are signed with `JWT_SECRET`, or with a secret made in the data folder when that is empty. Serving over https, set `SECURE_COOKIES=true`.
 
 ## The agent
 

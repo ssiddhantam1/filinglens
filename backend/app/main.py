@@ -5,8 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.accounts.accounts import Accounts
+from app.accounts.sessions import SessionTokens
 from app.answering.answer import Answering
-from app.api import filings, health, questions
+from app.api import auth, filings, health, questions
 from app.core.config import Settings
 from app.db.session import make_session_factory
 from app.ingestion.docling_parser import DoclingParser
@@ -37,6 +39,8 @@ def create_app(
     app = FastAPI(title="FilingLens", lifespan=lifespan)
     app.state.settings = settings
     app.state.sessions = make_session_factory(settings)
+    app.state.accounts = Accounts(app.state.sessions)
+    app.state.session_tokens = SessionTokens(settings)
     app.state.parser = parser or DoclingParser()
     providers = providers or real_providers(settings, app.state.sessions)
     app.state.providers = providers
@@ -52,6 +56,7 @@ def create_app(
     )
     app.state.answering = Answering(app.state.sessions, app.state.retrieval, providers, settings)
     app.include_router(health.router)
+    app.include_router(auth.router)
     app.include_router(filings.router)
     app.include_router(questions.router)
     return app

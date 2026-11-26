@@ -23,6 +23,7 @@ from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.users import current_user
 from app.core.config import REPO_ROOT, Settings
 from app.db.models import DEFAULT_USER_ID
 from app.db.session import make_session_factory
@@ -117,6 +118,7 @@ def _result(fields: dict[str, Any]) -> Result:
 
 def ingest(app: FastAPI, pages: Mapping[str, Path]) -> None:
     """Uploads each page that is not yet a finished Filing."""
+    app.dependency_overrides[current_user] = lambda: DEFAULT_USER_ID  # no account to sign in
     # Entering the client runs startup, which fails jobs left over from a stopped run.
     with TestClient(app) as client:
         _upload(client, pages)

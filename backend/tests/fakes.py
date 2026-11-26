@@ -4,6 +4,11 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.users import current_user
+from app.db.models import DEFAULT_USER_ID
 from app.ingestion.blocks import Block, TextBlock
 from app.ingestion.parser import ParseError
 from app.providers.base import BudgetExhausted, ChatMessage, ProviderError, WebResult
@@ -133,6 +138,12 @@ class FakeWeb:
             WebResult(f"News {i}", f"https://example.com/{i}", text)
             for i, text in enumerate(self.texts)
         ]
+
+
+def signed_in(app: FastAPI) -> TestClient:
+    """A client whose requests come from the default user, with no session to set up."""
+    app.dependency_overrides[current_user] = lambda: DEFAULT_USER_ID
+    return TestClient(app)
 
 
 def fake_providers(**overrides: Any) -> Providers:

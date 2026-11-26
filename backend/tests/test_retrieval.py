@@ -1,7 +1,6 @@
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.db.models import DEFAULT_USER_ID, User
 from app.db.session import make_session_factory
@@ -9,7 +8,7 @@ from app.ingestion.blocks import TableBlock, TextBlock
 from app.main import create_app
 from app.providers.base import ProviderError
 from app.retrieval.rebuild import rebuild_index
-from tests.fakes import PDF_BYTES, FakeEmbedder, FakeParser, FakeReranker, fake_providers
+from tests.fakes import PDF_BYTES, FakeEmbedder, FakeParser, FakeReranker, fake_providers, signed_in
 
 
 def paragraph(text: str, page: int) -> TextBlock:
@@ -25,7 +24,7 @@ FILING = [
 
 def ingest(settings, blocks=FILING, content=PDF_BYTES, **providers):
     app = create_app(settings, parser=FakeParser(blocks), providers=fake_providers(**providers))
-    client = TestClient(app)
+    client = signed_in(app)
     response = client.post("/filings", files={"file": ("acme.pdf", content, "application/pdf")})
     return app, client, response.json()
 

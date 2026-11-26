@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     def sec_database(self) -> Path:
         return self.sec_database_path or self.data_dir / "sec" / "facts.duckdb"
 
+    # Signs session tokens. Left empty, one is made and kept in the data folder.
+    jwt_secret: SecretStr = SecretStr("")
+    session_days: int = 7
+    secure_cookies: bool = False  # turn on when served over https
+    allow_registration: bool = True
+
     retrieval_mode: Literal["hybrid", "dense"] = "hybrid"  # dense is the Baseline
     # Scores at or above these count towards the Strength signal.
     min_dense_score: float = 0.5

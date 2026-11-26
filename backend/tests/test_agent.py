@@ -1,7 +1,6 @@
 """The agent graph, end to end through the HTTP API with fake Providers."""
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.providers.base import ProviderError
@@ -13,6 +12,7 @@ from tests.fakes import (
     FakeSmallChat,
     FakeWeb,
     fake_providers,
+    signed_in,
 )
 from tests.sec_data import quarter
 from tests.test_questions_api import FILING, ask, client_with_filing
@@ -188,7 +188,7 @@ def test_says_it_does_not_know_when_nothing_is_found_anywhere(settings):
     chat = FakeChat()
     app = create_app(settings, parser=FakeParser(), providers=fake_providers(chat=chat))
 
-    result = done(ask(TestClient(app)))
+    result = done(ask(signed_in(app)))
 
     assert "don't know" in result["content"]
     assert chat.calls == []

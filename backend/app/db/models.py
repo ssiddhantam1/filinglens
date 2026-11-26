@@ -6,7 +6,7 @@ from sqlalchemy import DateTime, Float, ForeignKey, UniqueConstraint, false, fun
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-# Every record belongs to this user until authentication arrives (ADR 0005).
+# Owns what was stored before accounts existed, and what the Eval script stores (ADR 0005).
 DEFAULT_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
@@ -18,6 +18,9 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Both are empty only for the default user, until the first account takes it over.
+    email: Mapped[str | None] = mapped_column(unique=True)
+    password_hash: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

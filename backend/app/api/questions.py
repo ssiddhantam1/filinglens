@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 
-from app.api.filings import CurrentUser
+from app.api.users import CurrentUser
 from app.db.models import EvidenceRecord, Message
 
 router = APIRouter()
