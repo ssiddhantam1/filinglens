@@ -6,6 +6,8 @@ from app.db.models import ChunkRecord
 from app.evidence import Evidence, Figure, SourceLocation
 
 _SCALE = re.compile(r"\b(thousand|million|billion)s?\b", re.IGNORECASE)
+# A caption may be running text, where only "in millions" states the table's scale.
+_CAPTION_SCALE = re.compile(r"\(\s*(?:\$\s*)?in (thousand|million|billion)s?\b", re.IGNORECASE)
 # Figures the table's scale does not apply to: per-share amounts and counts.
 _UNSCALED = re.compile(r"per share|\bshares\b|\bnumber of\b|\bratio\b", re.IGNORECASE)
 _YEAR = re.compile(r"^(19|20)\d\d$")
@@ -26,7 +28,7 @@ def evidence_from(chunk: ChunkRecord) -> list[Evidence]:
         return [Evidence("passage", chunk.text, location(), chunk.id)]
 
     caption, header = table["caption"], table["header"]
-    scale = _SCALE.search(" ".join([caption, *header]))
+    scale = _SCALE.search(" ".join(header)) or _CAPTION_SCALE.search(caption)
     unit = f"{scale.group(1).lower()}s" if scale else ""
     found = []
     for row in table["rows"]:

@@ -226,3 +226,27 @@ def test_a_stopped_rebuild_can_resume(settings):
     rebuild_index(state.sessions, embedder, state.index, resume=True)
 
     assert len(embedder.embedded) == 40
+
+
+@pytest.mark.parametrize(
+    ("header", "caption", "unit"),
+    [
+        ("(In Thousands)", "Sales rose $39 million, shown in millions elsewhere.", "thousands"),
+        ("2019", "Net sales rose by $39 million as follows.", ""),
+    ],
+)
+def test_a_figure_mentioned_in_the_introduction_does_not_set_the_unit(
+    settings, header, caption, unit
+):
+    table = TableBlock(
+        header=("Item", header),
+        rows=(("Net sales", "1,450"),),
+        caption=caption,
+        page=1,
+        bbox=(1, 2, 3, 4),
+    )
+    app, _, _ = ingest(settings, [table])
+
+    [row] = app.state.retrieval.retrieve("net sales", DEFAULT_USER_ID, k=1).evidence
+
+    assert row.figures[0].unit == unit

@@ -2,11 +2,13 @@
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from app.ingestion.blocks import BBox, Block, Table, TableBlock
+from app.ingestion.blocks import BBox, Block, Table, TableBlock, TextBlock
 
 MAX_TOKENS = 500
+CAPTION_CHARS = 400
+HEADING_CHARS = 100  # a first block this short is taken to be the page's heading
 
 
 @dataclass(frozen=True)
@@ -25,8 +27,10 @@ def estimate_tokens(text: str) -> int:
 def chunk_blocks(blocks: Sequence[Block]) -> list[Chunk]:
     chunks: list[Chunk] = []
     pending: Chunk | None = None
-    for block in blocks:
+    for position, block in enumerate(blocks):
         if isinstance(block, TableBlock):
+            if not block.caption:
+                block = replace(block, caption=_introduction(blocks[:position], block.page))
             if pending:
                 chunks.append(pending)
                 pending = None
@@ -44,6 +48,27 @@ def chunk_blocks(blocks: Sequence[Block]) -> list[Chunk]:
     if pending:
         chunks.append(pending)
     return chunks
+
+
+def _introduction(earlier: Sequence[Block], page: int) -> str:
+    """The text that says what a table is about, when it has no caption of its own.
+
+    A table of figures rarely names its company or years, so without this it cannot be
+    found. Takes the page's heading and as much of the nearest text above as fits.
+    """
+    above = [
+        " ".join(block.text.split())
+        for block in earlier
+        if isinstance(block, TextBlock) and block.page == page
+    ]
+    if not above:
+        return ""
+    heading = above.pop(0) if len(above) > 1 and len(above[0]) <= HEADING_CHARS else ""
+    nearest = " ".join(above)
+    room = CAPTION_CHARS - len(heading) - 1
+    if len(nearest) > room:
+        nearest = nearest[-room:].split(" ", 1)[-1]  # start on a whole word
+    return f"{heading} {nearest}".strip()
 
 
 def _table_chunks(block: TableBlock) -> Iterable[Chunk]:

@@ -97,3 +97,37 @@ def test_a_pipe_inside_a_cell_does_not_break_the_markdown():
     [chunk] = chunk_blocks([block])
 
     assert chunk.text == "| A\\|B |\n| --- |\n| 1 2 |"
+
+
+def test_a_table_without_a_caption_takes_the_text_that_introduces_it():
+    heading = TextBlock("ENTERGY LOUISIANA, INC.", page=4, bbox=(0, 0, 1, 1))
+    lead_in = TextBlock("Net revenue for 2003 compared to 2002:", page=4, bbox=(0, 1, 1, 2))
+
+    chunks = chunk_blocks([heading, lead_in, table(1, caption="")])
+
+    [stored] = [chunk for chunk in chunks if chunk.table]
+    assert stored.table is not None
+    assert stored.table.caption == (
+        "ENTERGY LOUISIANA, INC. Net revenue for 2003 compared to 2002:"
+    )
+    assert stored.text.startswith(f"{stored.table.caption}\n\n| Segment |")
+
+
+def test_a_long_introduction_keeps_the_page_heading_and_the_nearest_sentences():
+    heading = TextBlock("ENTERGY TEXAS, INC.", page=4, bbox=(0, 0, 1, 1))
+    filler = TextBlock("Costs rose in every region. " * 60, page=4, bbox=(0, 1, 1, 2))
+    lead_in = TextBlock("The change in net revenue follows.", page=4, bbox=(0, 2, 1, 3))
+
+    [*_, stored] = chunk_blocks([heading, filler, lead_in, table(1, caption="")])
+
+    assert stored.table is not None
+    assert stored.table.caption.startswith("ENTERGY TEXAS, INC. ")
+    assert stored.table.caption.endswith("The change in net revenue follows.")
+    assert len(stored.table.caption) <= 400
+
+
+def test_text_from_an_earlier_page_does_not_introduce_a_table():
+    [*_, stored] = chunk_blocks([text(5, page=3), table(1, caption="")])
+
+    assert stored.table is not None
+    assert stored.table.caption == ""
