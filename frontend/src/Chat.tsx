@@ -88,7 +88,10 @@ export function Chat({
   }
 
   return (
-    <section aria-label="Chat" className="flex min-h-[60dvh] min-w-0 flex-col gap-4">
+    <section
+      aria-label="Chat"
+      className="flex min-h-[60dvh] min-w-0 flex-col gap-4 md:min-h-[calc(100dvh-6.5rem)]"
+    >
       {loadError && (
         <p role="alert" className="text-sm text-destructive">
           {loadError}
