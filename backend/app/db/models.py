@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, ForeignKey, UniqueConstraint, func
+from sqlalchemy import DateTime, Float, ForeignKey, UniqueConstraint, false, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -83,3 +83,12 @@ class ChunkRecord(Base):
     page: Mapped[int]
     bbox: Mapped[list[float]] = mapped_column(ARRAY(Float))
     table_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    indexed: Mapped[bool] = mapped_column(default=False, server_default=false())
+
+
+class ProviderUsage(Base):
+    __tablename__ = "provider_usage"
+
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    used: Mapped[float]

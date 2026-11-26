@@ -1,0 +1,35 @@
+"""The interfaces our code uses to reach models. Adapters hide limits (ADR 0004)."""
+
+from collections.abc import Iterator, Sequence
+from typing import Protocol, TypedDict
+
+
+class ProviderError(Exception):
+    """A Provider could not do the work. The message is safe to show the analyst."""
+
+
+class BudgetExhausted(ProviderError):
+    """Today's free Budget is used up."""
+
+
+class Embedder(Protocol):
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """One vector per text, in order."""
+        ...
+
+
+class Reranker(Protocol):
+    def rerank(self, question: str, texts: Sequence[str]) -> list[float]:
+        """One relevance score per text, in order. Higher is better."""
+        ...
+
+
+class Message(TypedDict):
+    role: str
+    content: str
+
+
+class ChatModel(Protocol):
+    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+        """The reply, piece by piece."""
+        ...
