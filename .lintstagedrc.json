@@ -1,0 +1,7 @@
+{
+  "*.py": [
+    "uv run --project backend ruff check --fix --config backend/pyproject.toml",
+    "uv run --project backend ruff format --config backend/pyproject.toml"
+  ],
+  "!(*.py)": "prettier --ignore-unknown --write"
+}

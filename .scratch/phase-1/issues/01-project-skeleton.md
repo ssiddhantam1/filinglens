@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Health endpoint answers
-- [ ] First migration creates the users table with the default user
-- [ ] Settings load from .env and .env.example lists every one
-- [ ] Pre-commit hook runs formatting, type checks and tests
+- [x] Health endpoint answers
+- [x] First migration creates the users table with the default user
+- [x] Settings load from .env and .env.example lists every one
+- [x] Pre-commit hook runs formatting, type checks and tests
