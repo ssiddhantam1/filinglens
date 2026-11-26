@@ -36,7 +36,7 @@ One passage, table row or web snippet that can support a claim, together with it
 _Avoid_: Context, source, result, hit
 
 **Source location**:
-Where a piece of Evidence can be checked: page and region of a Filing, table, column and row of a spreadsheet, or address of a web page.
+Where a piece of Evidence can be checked: page and region of a Filing, query and row of financial data, or address of a web page.
 _Avoid_: Reference, metadata
 
 **Citation**:
@@ -54,7 +54,7 @@ Finding Evidence for a Question among the Chunks of one analyst's Filings.
 _Avoid_: Search
 
 **Table query**:
-Finding Evidence by computing over spreadsheet and SEC financial data.
+Finding Evidence by computing over SEC financial data.
 _Avoid_: SQL search
 
 **Web search**:
@@ -71,8 +71,16 @@ The daily amount of free usage a Provider allows, shared by everything that draw
 _Avoid_: Quota
 
 **Number check**:
-Comparing each figure in an Answer with the value in its cited Evidence, allowing for units and rounding.
-_Avoid_: Verification
+Comparing each figure in an Answer with the value in its cited Evidence, allowing for units and rounding. A figure ends up verified, from the web, or unverified.
+
+**Verification**:
+The checks run on an Answer before it is presented: the Number check and whether its claims are supported by their Citations.
+
+**Route**:
+A way of finding Evidence that the agent chooses for a Question.
+
+**Grading**:
+Judging whether the Evidence found is enough to answer the Question.
 
 **Eval question**:
 A Question with a known correct answer, used to measure quality.

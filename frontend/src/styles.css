@@ -94,3 +94,14 @@ aside a {
     grid-template-columns: 1fr;
   }
 }
+
+.flags {
+  border-left: 4px solid #b45309;
+  padding: 0.25rem 0 0.25rem 1.5rem;
+  font-size: 0.9rem;
+}
+
+aside pre {
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+}

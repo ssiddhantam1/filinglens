@@ -34,12 +34,13 @@ class AnswerOut(BaseModel):
     id: uuid.UUID
     question: str
     content: str
+    checks: dict[str, Any] | None
     evidence: list[EvidenceOut]
 
 
 @router.post("/questions")
 def ask(request: Request, user_id: CurrentUser, body: QuestionIn) -> StreamingResponse:
-    """Streams server-sent events: retrieving, generating, then done or error."""
+    """Streams server-sent events: step and generating, then done or error."""
 
     def stream() -> Iterator[str]:
         for event in request.app.state.answering.answer(body.question, user_id):
@@ -67,5 +68,6 @@ def get_answer(request: Request, user_id: CurrentUser, answer_id: uuid.UUID) -> 
             id=answer.id,
             question=answer.question.content,
             content=answer.content,
+            checks=answer.checks,
             evidence=[EvidenceOut.model_validate(item) for item in evidence],
         )

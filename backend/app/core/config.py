@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"  # uploaded Filings
     max_upload_mb: int = 25
 
+    sec_database_path: Path | None = None  # defaults to sec/facts.duckdb under data_dir
+
+    @property
+    def sec_database(self) -> Path:
+        return self.sec_database_path or self.data_dir / "sec" / "facts.duckdb"
+
     retrieval_mode: Literal["hybrid", "dense"] = "hybrid"  # dense is the Baseline
     # Scores at or above these count towards the Strength signal.
     min_dense_score: float = 0.5
@@ -24,6 +30,7 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr = SecretStr("")
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_model: str = "openai/gpt-oss-120b"
+    groq_small_model: str = "openai/gpt-oss-20b"  # routes, grades and verifies
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_model: str = "google/gemma-4-31b-it:free"
@@ -32,6 +39,15 @@ class Settings(BaseSettings):
     cloudflare_base_url: str = "https://api.cloudflare.com/client/v4"
     cloudflare_daily_neurons: float = 10_000
     max_answer_tokens: int = 1000
+    max_small_tokens: int = 800  # includes the small model's reasoning
 
     retrieval_k: int = 5  # Chunks of Evidence per Question
     max_prompt_tokens: int = 4000
+
+    # The agent. With it off, an Answer comes from Retrieval alone (the plain path).
+    agent: bool = True
+    grading: bool = True
+    verification: bool = True  # the Number check and the supported-claims check
+    table_query: bool = True  # needs the SEC data to be loaded
+    web_search: bool = True  # sends searches to public search engines
+    web_results: int = 3

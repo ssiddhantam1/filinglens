@@ -9,11 +9,11 @@ from typing import Literal
 class Figure:
     column: str
     value: str  # exactly as printed
-    unit: str  # "millions", "%", or "" when the Filing does not say
+    unit: str  # "millions", "%", "USD", or "" when the source does not say
 
 
 @dataclass(frozen=True)
-class SourceLocation:
+class FilingLocation:
     filing_id: uuid.UUID
     filing_name: str
     page: int
@@ -22,10 +22,27 @@ class SourceLocation:
 
 
 @dataclass(frozen=True)
+class QueryLocation:
+    dataset: str
+    query: str  # the SQL that produced the row
+    row: int  # its position in the result, from 1
+    url: str | None = None  # the filing the figures were taken from
+
+
+@dataclass(frozen=True)
+class WebLocation:
+    url: str
+    title: str
+
+
+SourceLocation = FilingLocation | QueryLocation | WebLocation
+
+
+@dataclass(frozen=True)
 class Evidence:
-    kind: Literal["passage", "table_row"]
+    kind: Literal["passage", "table_row", "query_row", "web"]
     text: str
     location: SourceLocation
-    chunk_id: uuid.UUID
+    chunk_id: uuid.UUID | None = None  # for Evidence from a Filing
     figures: tuple[Figure, ...] = ()
     caption: str = ""  # of the table a row comes from

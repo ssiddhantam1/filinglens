@@ -5,19 +5,32 @@ export type Filing = {
   job_id: string;
 };
 
-export type Evidence = {
-  kind: "passage" | "table_row";
-  text: string;
-  location: { filing_id: string; filing_name: string; page: number; row: string | null };
-};
+export type Evidence = { text: string } & (
+  | {
+      kind: "passage" | "table_row";
+      location: { filing_id: string; filing_name: string; page: number; row: string | null };
+    }
+  | {
+      kind: "query_row";
+      location: { dataset: string; query: string; row: number; url: string | null };
+    }
+  | { kind: "web"; location: { url: string; title: string } }
+);
 
 export type Citation = { marker: number; evidence: Evidence };
 
+/** What the Number check and verification found, and what had to be passed over. */
+export type Checks = {
+  figures: { text: string; status: "verified" | "web" | "unverified" }[];
+  unsupported: string[];
+  skipped: string[];
+};
+
 /** The typed server-sent events of an Answer. */
 export type AnswerEvent =
-  | { type: "retrieving" }
-  | { type: "generating"; delta: string; evidence_count?: number }
-  | { type: "done"; answer_id: string; content: string; citations: Citation[] }
+  | { type: "step"; step: string; message: string }
+  | { type: "generating"; delta: string; restart?: boolean }
+  | ({ type: "done"; answer_id: string; content: string; citations: Citation[] } & Checks)
   | { type: "error"; message: string };
 
 async function checked(response: Response): Promise<Response> {

@@ -9,7 +9,7 @@ from app.ingestion.blocks import TextBlock
 from app.main import create_app
 from app.providers.base import ProviderError
 from evals.run import EvalQuestion, evaluate, ingest, is_correct
-from tests.fakes import FakeChat, FakeParser, FakeReranker, fake_providers
+from tests.fakes import FakeChat, FakeParser, FakeReranker, FakeSmallChat, fake_providers
 
 
 @pytest.mark.parametrize(
@@ -64,6 +64,29 @@ def test_a_run_with_reranking_skipped_is_refused(settings, tmp_path):
 
     with pytest.raises(ProviderError, match="[Rr]erank"):
         evaluate(app, [EvalQuestion("q1", "Net sales?", "x", [1.0])], answer=False)
+
+
+def loaded(app, tmp_path):
+    page = tmp_path / "page_1.pdf"
+    page.write_bytes(b"%PDF-1.7 one")
+    ingest(app, {"dev/pdf/ETR/2008/page_1.pdf": page})
+    return app
+
+
+def test_an_answer_with_a_check_passed_over_is_not_counted(settings, tmp_path):
+    small = FakeSmallChat(error=ProviderError("rate limited"))
+    app = create_app(settings, parser=FakeParser(), providers=fake_providers(small_chat=small))
+
+    with pytest.raises(ProviderError, match="passed over"):
+        evaluate(loaded(app, tmp_path), [EvalQuestion("q1", "Net sales?", "", [1.0])])
+
+
+def test_a_question_no_filing_answers_has_no_hit_rate(settings, tmp_path):
+    app = create_app(settings, parser=FakeParser(), providers=fake_providers())
+
+    report = evaluate(loaded(app, tmp_path), [EvalQuestion("q1", "Net sales?", "", [1.0])])
+
+    assert (report.hit_rate, report.correct_rate) == (None, 0.0)
 
 
 def test_a_figure_repeated_from_the_question_does_not_count():

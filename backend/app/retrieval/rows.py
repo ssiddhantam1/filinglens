@@ -3,7 +3,7 @@
 import re
 
 from app.db.models import ChunkRecord
-from app.evidence import Evidence, Figure, SourceLocation
+from app.evidence import Evidence, Figure, FilingLocation
 
 _SCALE = re.compile(r"\b(thousand|million|billion)s?\b", re.IGNORECASE)
 # A caption may be running text, where only "in millions" states the table's scale.
@@ -17,9 +17,9 @@ _NUMBER = re.compile(r"^[($€£\s-]*\d[\d,.\s]*[)%\s]*$")
 def evidence_from(chunk: ChunkRecord) -> list[Evidence]:
     """One passage, or one piece of Evidence for each row of a Table chunk."""
 
-    def location(row: str | None = None) -> SourceLocation:
+    def location(row: str | None = None) -> FilingLocation:
         left, top, right, bottom = chunk.bbox
-        return SourceLocation(
+        return FilingLocation(
             chunk.filing_id, chunk.filing.name, chunk.page, (left, top, right, bottom), row
         )
 

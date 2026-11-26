@@ -5,14 +5,18 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "chromadb>=1.5.9",
+    "ddgs>=9.16.1",
     "docling>=2.154.0",
+    "duckdb>=2.0.1",
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
+    "langgraph>=1.2.24",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "python-multipart>=0.0.34",
     "rank-bm25>=0.2.2",
     "sqlalchemy>=2",
+    "sqlglot>=30.35.0",
     "uvicorn[standard]>=0.54.0",
 ]
 

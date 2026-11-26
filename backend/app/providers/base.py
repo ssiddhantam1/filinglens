@@ -1,6 +1,7 @@
 """The interfaces our code uses to reach models. Adapters hide limits (ADR 0004)."""
 
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from typing import Protocol, TypedDict
 
 
@@ -32,4 +33,17 @@ class ChatMessage(TypedDict):
 class ChatModel(Protocol):
     def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         """The reply, piece by piece."""
+        ...
+
+
+@dataclass(frozen=True)
+class WebResult:
+    title: str
+    url: str
+    text: str
+
+
+class WebSearcher(Protocol):
+    def search(self, query: str, max_results: int) -> list[WebResult]:
+        """Results from the public web, best first. Their text is untrusted."""
         ...

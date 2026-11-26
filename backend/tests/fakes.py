@@ -6,7 +6,7 @@ from typing import Any
 
 from app.ingestion.blocks import Block, TextBlock
 from app.ingestion.parser import ParseError
-from app.providers.base import BudgetExhausted, ChatMessage, ProviderError
+from app.providers.base import BudgetExhausted, ChatMessage, ProviderError, WebResult
 from app.providers.factory import Providers
 
 PDF_BYTES = b"%PDF-1.7 fake filing"
@@ -66,16 +66,73 @@ class FakeReranker:
 
 
 class FakeChat:
-    def __init__(self, *pieces: str, error: ProviderError | None = None) -> None:
+    """Says the same pieces each call, or the next of `replies`, repeating the last."""
+
+    def __init__(
+        self, *pieces: str, error: ProviderError | None = None, replies: Sequence[str] = ()
+    ) -> None:
         self.pieces = pieces or ("Net sales rose ", "[1].")
+        self.replies = list(replies)
         self.error = error
         self.calls: list[list[ChatMessage]] = []
 
     def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         self.calls.append(list(messages))
-        yield from self.pieces
+        if self.replies:
+            yield self.replies[min(len(self.calls), len(self.replies)) - 1]
+        else:
+            yield from self.pieces
         if self.error:
             raise self.error
+
+
+class FakeSmallChat:
+    """Plays the router, grader and verifier, telling them apart by their instructions.
+
+    Each takes a list of replies, used in turn with the last one repeating.
+    """
+
+    def __init__(
+        self,
+        route: Sequence[str] = ('{"routes": ["documents"]}',),
+        grade: Sequence[str] = ('{"sufficient": true}',),
+        verify: Sequence[str] = ('{"unsupported": []}',),
+        error: ProviderError | None = None,
+    ) -> None:
+        self.replies = {
+            "You route": list(route),
+            "Decide whether": list(grade),
+            "Check an answer": list(verify),
+            "You are FilingLens": ["Hello, I research filings."],
+        }
+        self.error = error
+        self.calls: list[list[ChatMessage]] = []
+
+    def asked(self, role: str) -> list[list[ChatMessage]]:
+        return [call for call in self.calls if call[0]["content"].startswith(role)]
+
+    def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
+        self.calls.append(list(messages))
+        if self.error:
+            raise self.error
+        [role] = [r for r in self.replies if messages[0]["content"].startswith(r)]
+        replies = self.replies[role]
+        yield replies[min(len(self.asked(role)), len(replies)) - 1]
+
+
+class FakeWeb:
+    def __init__(self, *texts: str, error: ProviderError | None = None) -> None:
+        self.texts, self.error = texts, error
+        self.queries: list[str] = []
+
+    def search(self, query: str, max_results: int) -> list[WebResult]:
+        self.queries.append(query)
+        if self.error:
+            raise self.error
+        return [
+            WebResult(f"News {i}", f"https://example.com/{i}", text)
+            for i, text in enumerate(self.texts)
+        ]
 
 
 def fake_providers(**overrides: Any) -> Providers:
@@ -83,5 +140,7 @@ def fake_providers(**overrides: Any) -> Providers:
         "embedder": FakeEmbedder(),
         "reranker": FakeReranker(),
         "chat": FakeChat(),
+        "small_chat": FakeSmallChat(),
+        "web": FakeWeb(),
     }
     return Providers(**{**parts, **overrides})

@@ -1,6 +1,10 @@
-"""Measures the dense-only Baseline against hybrid Retrieval. Calls real Providers.
+"""Compares ways of answering the Eval questions. Calls real Providers.
 
-Run from `backend/`: `uv run python -m evals.run [--retrieval-only]`
+- dense: the Baseline, meaning-based Retrieval alone
+- hybrid: hybrid Retrieval, then an Answer (the plain path)
+- agent: the agent over hybrid Retrieval
+
+Run from `backend/`: `uv run python -m evals.run [--modes hybrid agent]`
 """
 
 import argparse
@@ -22,32 +26,42 @@ from fastapi.testclient import TestClient
 from app.core.config import REPO_ROOT, Settings
 from app.db.models import DEFAULT_USER_ID
 from app.db.session import make_session_factory
+from app.evidence import FilingLocation
 from app.main import create_app
 from app.providers.base import ProviderError
-from app.providers.factory import real_providers
-from app.providers.llm import OpenAICompatibleChat
+from app.providers.factory import groq_chat, real_providers
 
 HERE = Path(__file__).parent
 DATASET = "https://huggingface.co/datasets/G4KMU/t2-ragbench/resolve/main/data/FinQA"
 TOLERANCE = 0.01  # allows the usual rounding to one decimal place
 ATTEMPTS = 3  # the free per-minute limit may need waiting out
 RERANK_SKIPPED = "Reranking was skipped, so this would not measure hybrid search."
+# Parts of the agent that, silently passed over, would leave it unmeasured.
+REQUIRED = ("routing", "grading", "verification", "rewrite")
+MODES: dict[str, dict[str, Any]] = {
+    "dense": {"retrieval_mode": "dense", "agent": False},
+    "hybrid": {"retrieval_mode": "hybrid", "agent": False},
+    "agent": {"retrieval_mode": "hybrid", "agent": True},
+}
 
 
 @dataclass(frozen=True)
 class EvalQuestion:
     id: str
     question: str
-    source: str  # the page that answers it
+    source: str  # the page that answers it, or "" when no Filing does
     answers: list[float]  # every accepted way of writing the value
 
 
 @dataclass(frozen=True)
 class Result:
     id: str
-    hit: bool
+    hit: bool | None
     correct: bool | None
     answer: str = ""
+    routes: tuple[str, ...] = ()
+    skipped: tuple[str, ...] = ()
+    figures: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -55,8 +69,9 @@ class Scorecard:
     results: list[Result]
 
     @property
-    def hit_rate(self) -> float:
-        return sum(r.hit for r in self.results) / len(self.results)
+    def hit_rate(self) -> float | None:
+        marked = [r.hit for r in self.results if r.hit is not None]
+        return sum(marked) / len(marked) if marked else None
 
     @property
     def correct_rate(self) -> float | None:
@@ -116,18 +131,30 @@ def evaluate(
         wanted = filing_name(question.source)
         result = Result(
             question.id,
-            hit=any(e.location.filing_name == wanted for e in found.evidence),
+            hit=any(
+                isinstance(e.location, FilingLocation) and e.location.filing_name == wanted
+                for e in found.evidence
+            )
+            if question.source
+            else None,
             correct=None,
         )
         if answer:
             if number:
                 time.sleep(pause)
             done = _answer(app, question.question, pause)
-            if hybrid and not done["reranked"]:
+            if hybrid and "documents" in done["routes"] and not done["reranked"]:
                 raise ProviderError(RERANK_SKIPPED)
             content = done["content"]
             correct = is_correct(content, question.answers, question.question)
-            result = replace(result, correct=correct, answer=content)
+            result = replace(
+                result,
+                correct=correct,
+                answer=content,
+                routes=tuple(done["routes"]),
+                skipped=tuple(done["skipped"]),
+                figures=tuple(done["figures"]),
+            )
         results.append(result)
     return Scorecard(results)
 
@@ -136,11 +163,14 @@ def _answer(app: FastAPI, question: str, pause: float) -> dict[str, Any]:
     message = ""
     for attempt in range(ATTEMPTS):
         if attempt:
-            time.sleep(max(pause, 1) * 2)
+            time.sleep(pause * 2)
         last = list(app.state.answering.answer(question, DEFAULT_USER_ID))[-1]
-        if last.type == "done":
+        if last.type != "done":
+            message = last.data["message"]
+        elif missed := [name for name in last.data["skipped"] if name in REQUIRED]:
+            message = f"The agent passed over {', '.join(missed)}."
+        else:
             return last.data
-        message = last.data["message"]
     raise ProviderError(message)
 
 
@@ -161,54 +191,66 @@ def download(sources: Sequence[str], folder: Path) -> dict[str, Path]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retrieval-only", action="store_true", help="no chat model calls")
-    parser.add_argument("--pause", type=float, default=40, help="seconds between Answers")
+    parser.add_argument("--pause", type=float, default=60, help="seconds between Answers")
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=["hybrid", "agent"])
+    parser.add_argument("--questions", type=Path, default=HERE / "questions.jsonl")
+    parser.add_argument("--no-web", action="store_true", help="the agent without Web search")
     parser.add_argument("--database-url", default="postgresql+psycopg://localhost/filinglens_eval")
     arguments = parser.parse_args()
 
     folder = REPO_ROOT / "data" / "eval"
-    base = Settings().model_copy(
-        update={"database_url": arguments.database_url, "data_dir": folder}
-    )
+    settings = Settings()
+    update: dict[str, Any] = {
+        "database_url": arguments.database_url,
+        "data_dir": folder,
+        "sec_database_path": settings.sec_database,
+    }
+    if arguments.no_web:
+        update["web_search"] = False
+    base = settings.model_copy(update=update)
     migrations = Config(str(HERE.parent / "alembic.ini"))
     migrations.set_main_option("sqlalchemy.url", base.database_url)
     migrations.set_main_option("script_location", str(HERE.parent / "app/db/migrations"))
     command.upgrade(migrations, "head")
 
     questions = [
-        EvalQuestion(**json.loads(line))
-        for line in (HERE / "questions.jsonl").read_text().splitlines()
+        EvalQuestion(**json.loads(line)) for line in arguments.questions.read_text().splitlines()
     ]
     pages = download((HERE / "corpus.txt").read_text().split(), folder / "pages")
 
     sessions = make_session_factory(base)
     providers = real_providers(base, sessions)
-    groq = OpenAICompatibleChat(
-        "Groq",
-        base.groq_base_url,
-        base.groq_api_key.get_secret_value(),
-        base.groq_model,
-        base.max_answer_tokens,
+    # Groq alone, waiting out its per-minute limit, so runs are comparable.
+    providers = replace(
+        providers,
+        chat=groq_chat(base, max_wait=65),
+        small_chat=groq_chat(base, small=True, max_wait=65),
     )
-    providers = replace(providers, chat=groq)
 
-    scores = {}
-    for mode in ("dense", "hybrid"):
-        app = create_app(base.model_copy(update={"retrieval_mode": mode}), providers=providers)
+    output = folder / f"last-run-{arguments.questions.stem}.json"
+    scores: dict[str, Scorecard] = {}
+    for mode in arguments.modes:
+        app = create_app(base.model_copy(update=MODES[mode]), providers=providers)
         ingest(app, pages)
         scores[mode] = evaluate(app, questions, not arguments.retrieval_only, arguments.pause)
+        output.write_text(
+            json.dumps(
+                {name: [r.__dict__ for r in card.results] for name, card in scores.items()},
+                indent=2,
+            )
+        )
+        print(_row(mode, scores[mode]), file=sys.stderr)
 
     print(f"{'mode':8} {'hit rate':>8} {'correct':>8}")
     for mode, card in scores.items():
-        correct = "-" if card.correct_rate is None else f"{card.correct_rate:.0%}"
-        print(f"{mode:8} {card.hit_rate:>8.0%} {correct:>8}")
-    output = folder / "last-run.json"
-    output.write_text(
-        json.dumps(
-            {mode: [r.__dict__ for r in card.results] for mode, card in scores.items()},
-            indent=2,
-        )
-    )
+        print(_row(mode, card))
     print(f"Per-question results: {output}")
+
+
+def _row(mode: str, card: Scorecard) -> str:
+    hits = "-" if card.hit_rate is None else f"{card.hit_rate:.0%}"
+    correct = "-" if card.correct_rate is None else f"{card.correct_rate:.0%}"
+    return f"{mode:8} {hits:>8} {correct:>8}"
 
 
 if __name__ == "__main__":

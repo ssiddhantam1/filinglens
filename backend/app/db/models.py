@@ -103,6 +103,8 @@ class Message(Base):
     role: Mapped[str]  # question or answer
     content: Mapped[str]
     question_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("messages.id"))
+    # For an Answer: what the Number check and verification found.
+    checks: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = _created_at()
     question: Mapped["Message | None"] = relationship(remote_side=[id])
 

@@ -1,0 +1,345 @@
+"""The agent: a LangGraph graph from a Question to a checked Answer.
+
+route -> search -> grade -> [search again -> web] -> write -> check -> [write once more]
+
+With the agent off it is the plain path: search the Filings, then write.
+Every step the analyst sees is emitted by `_step`.
+"""
+
+import logging
+import re
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from itertools import zip_longest
+from typing import Any, TypedDict
+
+import duckdb
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+
+from app.answering import judge
+from app.answering.citations import resolve_citations
+from app.answering.prompt import build_prompt
+from app.core.config import Settings
+from app.evidence import Evidence
+from app.number_check import CheckedFigure, check_figures
+from app.providers.base import ChatMessage, ProviderError
+from app.providers.factory import Providers
+from app.retrieval.retrieval import Retrieval
+from app.tablequery.query import TableQuery
+from app.web_search import web_evidence
+
+log = logging.getLogger(__name__)
+
+NO_EVIDENCE = "I don't know. I found nothing about this in your Filings."
+NOTHING_ANYWHERE = "I don't know. I found no evidence about this."
+DIRECT = """\
+You are FilingLens, a research assistant that answers questions about public companies \
+from filings, SEC financial data and the web, citing its sources. Reply in a sentence or \
+two to the greeting or question about yourself. State no facts about any company and give \
+no investment advice."""
+
+NAMES = {"documents": "your Filings", "table": "SEC financial data", "web": "the web"}
+
+
+@dataclass(frozen=True)
+class Draft:
+    content: str
+    cited: list[int]
+    figures: list[CheckedFigure] = field(default_factory=list)
+    unsupported: list[str] = field(default_factory=list)
+    uncited: bool = False
+
+    @property
+    def problems(self) -> int:
+        unmatched = sum(f.status == "unverified" for f in self.figures)
+        return unmatched + len(self.unsupported) + self.uncited
+
+
+class State(TypedDict, total=False):
+    question: str
+    user_id: uuid.UUID
+    routes: list[str]
+    found: dict[str, list[Evidence]]  # by the source searched
+    reranked: bool
+    sufficient: bool
+    search: str  # better search words, from grading
+    searched_again: bool
+    skipped: list[str]  # sources and checks that failed and were passed over
+    evidence: list[Evidence]  # what the model was given, in marker order
+    messages: list[ChatMessage]
+    draft: Draft
+    first_draft: Draft
+    direct: bool
+
+
+class Agent:
+    def __init__(self, retrieval: Retrieval, providers: Providers, settings: Settings) -> None:
+        self._retrieval, self._providers, self._settings = retrieval, providers, settings
+        self._table = TableQuery(settings.sec_database, providers.chat)
+        graph = StateGraph(State)
+        graph.add_node("route", self._route)
+        graph.add_node("search", self._search)
+        graph.add_node("grade", self._grade)
+        graph.add_node("search_again", self._search_again)
+        graph.add_node("web", self._web)
+        graph.add_node("write", self._write)
+        graph.add_node("check", self._check)
+        graph.add_node("direct", self._direct)
+        graph.add_edge(START, "route")
+        graph.add_conditional_edges(
+            "route", lambda s: "direct" if s["routes"] == ["direct"] else "search"
+        )
+        graph.add_edge("search", "grade")
+        graph.add_conditional_edges("grade", self._after_grading)
+        graph.add_edge("search_again", "grade")
+        graph.add_edge("web", "write")
+        graph.add_edge("write", "check")
+        graph.add_conditional_edges("check", self._after_checking)
+        graph.add_edge("direct", END)
+        self.graph = graph.compile()
+
+    # Nodes
+
+    def _route(self, state: State) -> State:
+        start: State = {"found": {}, "skipped": [], "reranked": False, "searched_again": False}
+        available = self._available()
+        if not self._settings.agent or available == ["documents"]:
+            return {**start, "routes": ["documents"]}
+        _step("route", "Choosing where to look")
+        try:
+            routes = judge.route(self._providers.small_chat, state["question"], available)
+        except ProviderError as error:
+            log.warning("Routing skipped: %s", error)
+            return {**start, "routes": ["documents"], "skipped": ["routing"]}
+        return {**start, "routes": routes}
+
+    def _search(self, state: State) -> State:
+        _step("search", f"Searching {_listed(state['routes'])}")
+        update: State = {"found": dict(state["found"]), "skipped": list(state["skipped"])}
+        for source in state["routes"]:
+            self._gather(source, state["question"], state, update)
+        return update
+
+    def _grade(self, state: State) -> State:
+        if not (self._settings.agent and self._settings.grading):
+            return {"sufficient": True}
+        evidence = _ordered(state["found"])
+        if not evidence:
+            return {"sufficient": False, "search": ""}
+        _step("grade", "Checking whether the evidence is enough")
+        try:
+            grade = judge.grade(self._providers.small_chat, state["question"], evidence)
+        except ProviderError as error:
+            log.warning("Grading skipped: %s", error)
+            return {"sufficient": True, "skipped": [*state["skipped"], "grading"]}
+        return {"sufficient": grade.sufficient, "search": grade.search}
+
+    def _after_grading(self, state: State) -> str:
+        if state["sufficient"]:
+            return "write"
+        if self._next_search(state):
+            return "search_again"
+        if "web" in self._available() and "web" not in state["found"]:
+            return "web"
+        return "write"
+
+    def _next_search(self, state: State) -> bool:
+        """Whether the Filings are still worth another look."""
+        if state["searched_again"]:
+            return False
+        return "documents" not in state["found"] or bool(state.get("search"))
+
+    def _search_again(self, state: State) -> State:
+        _step("search_again", "Searching your Filings again")
+        update: State = {
+            "found": dict(state["found"]),
+            "skipped": list(state["skipped"]),
+            "searched_again": True,
+        }
+        words = state.get("search") or state["question"]
+        self._gather("documents", words, state, update)
+        return update
+
+    def _web(self, state: State) -> State:
+        _step("web", "Searching the web")
+        update: State = {"found": dict(state["found"]), "skipped": list(state["skipped"])}
+        self._gather("web", state.get("search") or state["question"], state, update)
+        return update
+
+    def _write(self, state: State) -> State:
+        first = state.get("draft")
+        if first is None:
+            messages, evidence = build_prompt(
+                state["question"], _ordered(state["found"]), self._settings.max_prompt_tokens
+            )
+            count = len(evidence)
+            _step("write", f"Writing the answer from {count} pieces of evidence")
+        else:
+            evidence = state["evidence"]
+            messages = [
+                *state["messages"],
+                {"role": "assistant", "content": first.content[:1500]},
+                {"role": "user", "content": _feedback(first)},
+            ]
+            _step("rewrite", "Rewriting to fix what could not be confirmed")
+            _emit("generating", {"delta": "", "restart": True})
+        update: State = {"evidence": evidence}
+        if first is None:
+            update["messages"] = messages
+        if not evidence:
+            nothing = NOTHING_ANYWHERE if self._settings.agent else NO_EVIDENCE
+            return {**update, "draft": Draft(nothing, [])}
+        pieces = []
+        try:
+            for piece in self._providers.chat.stream(messages):
+                pieces.append(piece)
+                _emit("generating", {"delta": piece})
+        except ProviderError as error:
+            if first is None:
+                raise
+            # The first Answer still stands, with its flags.
+            log.warning("Rewrite skipped: %s", error)
+            return {"draft": first, "skipped": [*state["skipped"], "rewrite"]}
+        content, cited = resolve_citations("".join(pieces), len(evidence))
+        if first is not None:
+            update["first_draft"] = first
+        return {**update, "draft": Draft(content, cited)}
+
+    def _check(self, state: State) -> State:
+        draft, evidence = state["draft"], state["evidence"]
+        if not (self._settings.agent and self._settings.verification and evidence):
+            return {}
+        if "rewrite" in state["skipped"]:
+            return {}
+        _step("check", "Checking figures and sources")
+        skipped = list(state["skipped"])
+        figures = check_figures(draft.content, evidence, state["question"])
+        admits = bool(_UNKNOWN.search(draft.content))
+        unsupported: list[str] = []
+        if draft.cited:
+            cited = [(n, evidence[n - 1]) for n in draft.cited]
+            try:
+                unsupported = judge.unsupported_claims(
+                    self._providers.small_chat, state["question"], draft.content, cited
+                )
+            except ProviderError as error:
+                log.warning("Verification skipped: %s", error)
+                skipped.append("verification")
+        checked = replace(
+            draft,
+            figures=figures,
+            unsupported=unsupported,
+            uncited=not draft.cited and not admits,
+        )
+        first = state.get("first_draft")
+        if first is not None and first.problems < checked.problems:
+            checked = first  # the rewrite made things worse
+        return {"draft": checked, "skipped": skipped}
+
+    def _after_checking(self, state: State) -> str:
+        rewritten = "first_draft" in state or "rewrite" in state["skipped"]
+        return "write" if state["draft"].problems and not rewritten else END
+
+    def _direct(self, state: State) -> State:
+        _step("write", "Writing a reply")
+        messages: list[ChatMessage] = [
+            {"role": "system", "content": DIRECT},
+            {"role": "user", "content": state["question"]},
+        ]
+        pieces = []
+        for piece in self._providers.small_chat.stream(messages):
+            pieces.append(piece)
+            _emit("generating", {"delta": piece})
+        content, _ = resolve_citations("".join(pieces), 0)
+        return {"draft": Draft(content, []), "evidence": [], "direct": True}
+
+    # Searching
+
+    def _available(self) -> list[str]:
+        settings = self._settings
+        sources = ["documents"]
+        if settings.agent and settings.table_query and self._table.available:
+            sources.append("table")
+        if settings.agent and settings.web_search:
+            sources.append("web")
+        return sources
+
+    def _gather(self, source: str, words: str, state: State, update: State) -> None:
+        """Adds what one source finds. Only the Filings are essential."""
+        found = update["found"]
+        if source == "documents":
+            retrieved = self._retrieval.retrieve(
+                words, state["user_id"], self._settings.retrieval_k
+            )
+            found[source] = _merged(found.get(source, []), retrieved.evidence)
+            update["reranked"] = retrieved.strength.reranked
+            return
+        search: Callable[[], list[Evidence]]
+        if source == "table":
+            search = lambda: self._table.ask(words)  # noqa: E731
+        else:
+            search = lambda: web_evidence(  # noqa: E731
+                self._providers.web, words, self._settings.web_results
+            )
+        try:
+            found[source] = search()
+        except (ProviderError, duckdb.Error) as error:
+            log.warning("Searching %s failed: %s", NAMES[source], error)
+            found[source] = []
+            update["skipped"].append(source)
+
+
+_UNKNOWN = re.compile(r"\b(?:don't|do not|cannot|can't) (?:know|determine|answer)\b", re.IGNORECASE)
+
+
+def _step(step: str, message: str) -> None:
+    _emit("step", {"step": step, "message": message})
+
+
+def _emit(type_: str, data: dict[str, Any]) -> None:
+    get_stream_writer()((type_, data))
+
+
+def _listed(routes: Sequence[str]) -> str:
+    names = [NAMES[route] for route in routes]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _ordered(found: dict[str, list[Evidence]]) -> list[Evidence]:
+    # The short sources go first, so long Filing text cannot push them out of the prompt.
+    return [item for source in ("table", "web", "documents") for item in found.get(source, [])]
+
+
+def _merged(old: list[Evidence], new: list[Evidence]) -> list[Evidence]:
+    """Two searches' Evidence, taking Chunks from each in turn, without repeats."""
+
+    def chunks(items: list[Evidence]) -> list[list[Evidence]]:
+        grouped: dict[uuid.UUID | None, list[Evidence]] = {}
+        for item in items:
+            grouped.setdefault(item.chunk_id, []).append(item)
+        return list(grouped.values())
+
+    merged: dict[uuid.UUID | None, list[Evidence]] = {}
+    for pair in zip_longest(chunks(old), chunks(new)):
+        for group in pair:
+            if group:
+                merged.setdefault(group[0].chunk_id, group)
+    return [item for group in merged.values() for item in group]
+
+
+def _feedback(draft: Draft) -> str:
+    problems = []
+    unmatched = [f.text for f in draft.figures if f.status == "unverified"]
+    if unmatched:
+        problems.append(
+            f"These figures do not appear in the evidence you cited: {', '.join(unmatched[:10])}. "
+            "Correct any copied wrongly or cited to the wrong evidence. For a figure you "
+            "calculated, show the calculation using cited figures."
+        )
+    if draft.unsupported:
+        problems.append("These claims are not supported: " + "; ".join(draft.unsupported))
+    if draft.uncited:
+        problems.append("Cite the evidence for each claim as [1], [2] and so on.")
+    return " ".join([*problems, "Rewrite the whole answer. Do not mention this check."])

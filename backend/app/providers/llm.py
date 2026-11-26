@@ -2,7 +2,9 @@
 
 import json
 import logging
-from collections.abc import Iterator, Sequence
+import time
+from collections.abc import Callable, Iterator, Sequence
+from typing import Any
 
 import httpx
 
@@ -20,27 +22,45 @@ class OpenAICompatibleChat:
         model: str,
         max_tokens: int,
         transport: httpx.BaseTransport | None = None,
+        reasoning_effort: str | None = None,
+        max_wait: float = 0,  # seconds it may wait out a rate limit, once
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._name, self._api_key = name, api_key
         self._model, self._max_tokens = model, max_tokens
+        self._reasoning_effort = reasoning_effort
+        self._max_wait, self._sleep = max_wait, sleep
         self._client = httpx.Client(base_url=base_url, transport=transport, timeout=60)
 
     def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
+        try:
+            yield from self._stream(messages)
+        except _RateLimited as limited:  # nothing has been said yet
+            if not 0 < limited.wait <= self._max_wait:
+                raise
+            self._sleep(limited.wait)
+            yield from self._stream(messages)
+
+    def _stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         if not self._api_key:
             raise ProviderError(f"No {self._name} API key is set in .env.")
-        body = {
+        body: dict[str, Any] = {
             "model": self._model,
             "messages": list(messages),
             "max_tokens": self._max_tokens,
             "temperature": 0,
             "stream": True,
         }
+        if self._reasoning_effort:
+            body["reasoning_effort"] = self._reasoning_effort
         headers = {"Authorization": f"Bearer {self._api_key}"}
         said = False
         try:
             with self._client.stream(
                 "POST", "chat/completions", json=body, headers=headers
             ) as response:
+                if response.status_code == 429:
+                    raise _RateLimited(f"{self._name} refused (status 429).", _seconds(response))
                 if not response.is_success:
                     raise ProviderError(f"{self._name} refused (status {response.status_code}).")
                 for line in response.iter_lines():
@@ -64,6 +84,19 @@ class OpenAICompatibleChat:
                 raise ProviderError(f"{self._name} stopped before finishing.")
         except (httpx.HTTPError, json.JSONDecodeError) as error:
             raise ProviderError(f"{self._name} could not be reached.") from error
+
+
+class _RateLimited(ProviderError):
+    def __init__(self, message: str, wait: float) -> None:
+        super().__init__(message)
+        self.wait = wait
+
+
+def _seconds(response: httpx.Response) -> float:
+    try:
+        return float(response.headers.get("retry-after", ""))
+    except ValueError:
+        return 0
 
 
 class FallbackChat:

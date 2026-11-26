@@ -12,7 +12,14 @@ from app.db.session import make_session_factory
 from app.ingestion.blocks import Block, TableBlock, TextBlock
 from app.main import create_app
 from app.providers.base import ProviderError
-from tests.fakes import PDF_BYTES, FakeChat, FakeEmbedder, FakeParser, fake_providers
+from tests.fakes import (
+    PDF_BYTES,
+    FakeChat,
+    FakeEmbedder,
+    FakeParser,
+    FakeSmallChat,
+    fake_providers,
+)
 
 FILING: list[Block] = [
     TextBlock("Net sales rose on hardware demand.", page=4, bbox=(1, 2, 3, 4)),
@@ -44,19 +51,30 @@ def ask(client: TestClient, question: str = "Why did net sales rise?") -> list[t
     return events
 
 
-def test_streams_retrieving_then_generating_then_done(settings):
-    events = ask(client_with_filing(settings))
+def written_from(events) -> int:
+    [message] = [d["message"] for name, d in events if name == "step" and d["step"] == "write"]
+    return int(message.split()[4])
+
+
+def test_the_plain_path_searches_then_writes_without_the_small_model(settings):
+    small = FakeSmallChat()
+    plain = settings.model_copy(update={"agent": False})
+
+    events = ask(client_with_filing(plain, small_chat=small))
 
     assert [name for name, _ in events] == [
-        "retrieving",
-        "generating",
+        "step",
+        "step",
         "generating",
         "generating",
         "done",
     ]
-    assert events[1][1] == {"delta": "", "evidence_count": 2}
+    assert [data["step"] for _, data in events[:2]] == ["search", "write"]
+    assert events[1][1]["message"] == "Writing the answer from 2 pieces of evidence"
     assert [data["delta"] for _, data in events[2:4]] == ["Net sales rose ", "[1]."]
     assert events[-1][1]["content"] == "Net sales rose [1]."
+    assert events[-1][1]["figures"] == []
+    assert small.calls == []
 
 
 def test_each_citation_points_to_evidence_with_its_page(settings):
@@ -132,7 +150,7 @@ def test_the_prompt_stays_within_the_token_cap(settings):
     done = ask(client_with_filing(settings, blocks, chat=chat))
 
     assert estimate_prompt_tokens(chat.calls[0]) <= settings.max_prompt_tokens
-    assert 1 < done[1][1]["evidence_count"] < 300
+    assert 1 < written_from(done) < 300
 
 
 def test_says_it_does_not_know_when_there_is_no_evidence(settings):
@@ -180,7 +198,7 @@ def test_evidence_too_long_for_the_cap_is_shortened_rather_than_reported_missing
 
     events = ask(client_with_filing(settings, [huge], chat=chat))
 
-    assert events[1][1]["evidence_count"] == 1
+    assert written_from(events) == 1
     assert estimate_prompt_tokens(chat.calls[0]) <= settings.max_prompt_tokens
 
 

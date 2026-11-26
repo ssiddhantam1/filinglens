@@ -1,0 +1,48 @@
+import { type Evidence, filingPageUrl } from "./api";
+
+/** Where a piece of Evidence can be checked. */
+export function Source({ evidence }: { evidence: Evidence }) {
+  if (evidence.kind === "web") {
+    return (
+      <p>
+        <External url={evidence.location.url}>{evidence.location.title}</External> (web page, not
+        verified)
+      </p>
+    );
+  }
+  if (evidence.kind === "query_row") {
+    const { dataset, url, query } = evidence.location;
+    return (
+      <>
+        <p>
+          {dataset}
+          {url && (
+            <>
+              : <External url={url}>the filing on sec.gov</External>
+            </>
+          )}
+        </p>
+        <details>
+          <summary>Query used</summary>
+          <pre>{query}</pre>
+        </details>
+      </>
+    );
+  }
+  const { filing_id, filing_name, page } = evidence.location;
+  return (
+    <External url={filingPageUrl(filing_id, page)}>
+      {filing_name}, page {page}
+    </External>
+  );
+}
+
+function External({ url, children }: { url: string; children: React.ReactNode }) {
+  // Addresses come from outside, so only ordinary web and local paths become links.
+  if (!/^(https?:\/\/|\/api\/)/i.test(url)) return <span>{children}</span>;
+  return (
+    <a href={url} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  );
+}

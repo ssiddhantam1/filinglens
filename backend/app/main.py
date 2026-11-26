@@ -50,13 +50,7 @@ def create_app(
         min_dense_score=settings.min_dense_score,
         min_rerank_score=settings.min_rerank_score,
     )
-    app.state.answering = Answering(
-        app.state.sessions,
-        app.state.retrieval,
-        providers.chat,
-        k=settings.retrieval_k,
-        max_prompt_tokens=settings.max_prompt_tokens,
-    )
+    app.state.answering = Answering(app.state.sessions, app.state.retrieval, providers, settings)
     app.include_router(health.router)
     app.include_router(filings.router)
     app.include_router(questions.router)

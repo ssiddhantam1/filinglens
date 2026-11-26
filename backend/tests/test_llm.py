@@ -46,6 +46,67 @@ def test_streams_the_reply_piece_by_piece():
     assert (body["model"], body["stream"], body["max_tokens"]) == ("some-model", True, 900)
 
 
+def limited_once(wait: str):
+    replies = [httpx.Response(429, headers={"retry-after": wait}), sse("Later.")]
+    return lambda _: replies.pop(0)
+
+
+def test_waits_out_a_short_rate_limit_once_when_allowed():
+    waited: list[float] = []
+    model = OpenAICompatibleChat(
+        "Groq",
+        "https://groq.test/v1",
+        "key",
+        "some-model",
+        max_tokens=900,
+        transport=httpx.MockTransport(limited_once("7")),
+        max_wait=60,
+        sleep=waited.append,
+    )
+
+    assert list(model.stream(QUESTION)) == ["Later."]
+    assert waited == [7.0]
+
+
+@pytest.mark.parametrize(("wait", "max_wait"), [("7", 0), ("600", 60), ("soon", 60)])
+def test_does_not_wait_longer_than_allowed(wait, max_wait):
+    model = OpenAICompatibleChat(
+        "Groq",
+        "https://groq.test/v1",
+        "key",
+        "some-model",
+        max_tokens=900,
+        transport=httpx.MockTransport(limited_once(wait)),
+        max_wait=max_wait,
+        sleep=lambda _: None,
+    )
+
+    with pytest.raises(ProviderError, match="429"):
+        list(model.stream(QUESTION))
+
+
+def test_asks_a_reasoning_model_for_the_effort_set():
+    bodies: list[dict] = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return sse("ok")
+
+    model = OpenAICompatibleChat(
+        "Groq",
+        "https://groq.test/v1",
+        "key",
+        "some-model",
+        max_tokens=900,
+        transport=httpx.MockTransport(handler),
+        reasoning_effort="low",
+    )
+
+    list(model.stream(QUESTION))
+
+    assert bodies[0]["reasoning_effort"] == "low"
+
+
 @pytest.mark.parametrize("status", [429, 500, 401])
 def test_falls_back_when_the_primary_refuses(status):
     model = FallbackChat(

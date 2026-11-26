@@ -91,15 +91,27 @@ describe("Filings", () => {
 });
 
 describe("Questions", () => {
+  const checked = { figures: [], unsupported: [], skipped: [] };
   const answer =
-    event("retrieving", {}) +
-    event("generating", { delta: "", evidence_count: 3 }) +
+    event("step", { step: "search", message: "Searching your Filings" }) +
+    event("step", { step: "write", message: "Writing the answer from 3 pieces of evidence" }) +
     event("generating", { delta: "Hardware sales were 1,450 [2]." }) +
     event("done", {
       answer_id: "a1",
       content: "Hardware sales were 1,450 [2].",
       citations: [{ marker: 2, evidence }],
+      ...checked,
     });
+
+  function finished(content: string, found: object, checks: object = {}) {
+    return event("done", {
+      answer_id: "a1",
+      content,
+      citations: [{ marker: 1, evidence: found }],
+      ...checked,
+      ...checks,
+    });
+  }
 
   it("shows the Answer with its steps in a collapsible list", async () => {
     server({ answer });
@@ -109,10 +121,112 @@ describe("Questions", () => {
 
     expect(await screen.findByText(/Hardware sales were 1,450/)).toBeInTheDocument();
     const steps = screen.getByRole("group", { name: "Steps" });
-    expect(within(steps).getByText("Searched your Filings")).toBeInTheDocument();
+    expect(within(steps).getByText("Searching your Filings")).toBeInTheDocument();
     expect(
-      within(steps).getByText("Wrote the answer from 3 pieces of evidence"),
+      within(steps).getByText("Writing the answer from 3 pieces of evidence"),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Checks" })).not.toBeInTheDocument();
+  });
+
+  it("replaces the draft when the Answer is rewritten", async () => {
+    server({
+      answer:
+        event("generating", { delta: "Old draft." }) +
+        event("generating", { delta: "", restart: true }) +
+        event("generating", { delta: "New draft." }),
+    });
+    render(<App />);
+
+    await ask("Anything?");
+
+    expect(await screen.findByText("New draft.")).toBeInTheDocument();
+    expect(screen.queryByText(/Old draft/)).not.toBeInTheDocument();
+  });
+
+  it("flags figures and claims that were not confirmed", async () => {
+    server({
+      answer: finished("Sales were 1,540 and $9 billion [1].", evidence, {
+        figures: [
+          { text: "1,540", status: "unverified" },
+          { text: "$9 billion", status: "web" },
+          { text: "1,450", status: "verified" },
+        ],
+        unsupported: ["Tariffs caused it."],
+        skipped: ["web"],
+      }),
+    });
+    render(<App />);
+
+    await ask("Sales?");
+
+    const flags = await screen.findByRole("list", { name: "Checks" });
+    expect(
+      within(flags)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "Unverified figure: 1,540",
+      "From the web, not verified: $9 billion",
+      "Not supported by the evidence: Tariffs caused it.",
+      "The web could not be searched.",
+    ]);
+  });
+
+  it("links web Evidence to its page and says it is not verified", async () => {
+    const web = {
+      kind: "web",
+      text: "News: sales rose.",
+      location: { url: "https://example.com/a", title: "News" },
+    };
+    server({ answer: finished("Sales rose [1].", web) });
+    render(<App />);
+    await ask("Sales?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Citation 1" }));
+
+    const shown = screen.getByRole("complementary", { name: "Evidence 1" });
+    expect(shown).toHaveTextContent("not verified");
+    expect(within(shown).getByRole("link", { name: "News" })).toHaveAttribute(
+      "href",
+      "https://example.com/a",
+    );
+  });
+
+  it("never links an address that is not a web page", async () => {
+    const web = {
+      kind: "web",
+      text: "x",
+      location: { url: "javascript:alert(1)", title: "Bad" },
+    };
+    server({ answer: finished("Sales rose [1].", web) });
+    render(<App />);
+    await ask("Sales?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Citation 1" }));
+
+    expect(screen.queryByRole("link", { name: "Bad" })).not.toBeInTheDocument();
+  });
+
+  it("shows the query and filing behind a row of financial data", async () => {
+    const row = {
+      kind: "query_row",
+      text: "company: ACME | value: 5",
+      location: {
+        dataset: "SEC Financial Statement Data Sets",
+        query: "SELECT 5",
+        row: 1,
+        url: "https://www.sec.gov/Archives/edgar/data/1/2/",
+      },
+    };
+    server({ answer: finished("It was 5 [1].", row) });
+    render(<App />);
+    await ask("Value?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Citation 1" }));
+
+    const shown = screen.getByRole("complementary", { name: "Evidence 1" });
+    expect(shown).toHaveTextContent("SELECT 5");
+    expect(within(shown).getByRole("link", { name: "the filing on sec.gov" })).toBeInTheDocument();
   });
 
   it("opens a Citation's Evidence and page when clicked", async () => {
@@ -131,7 +245,8 @@ describe("Questions", () => {
   });
 
   it("reports an error sent in the stream", async () => {
-    server({ answer: event("retrieving", {}) + event("error", { message: "Budget used up." }) });
+    const searching = event("step", { step: "search", message: "Searching" });
+    server({ answer: searching + event("error", { message: "Budget used up." }) });
     render(<App />);
 
     await ask("Anything?");
@@ -141,7 +256,7 @@ describe("Questions", () => {
   });
 
   it("reports a stream that ends early", async () => {
-    server({ answer: event("retrieving", {}) });
+    server({ answer: event("step", { step: "search", message: "Searching" }) });
     render(<App />);
 
     await ask("Anything?");

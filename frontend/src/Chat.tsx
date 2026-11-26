@@ -1,13 +1,15 @@
 import { type FormEvent, useState } from "react";
 
-import { askQuestion, type Citation, filingPageUrl } from "./api";
+import { askQuestion, type Checks, type Citation } from "./api";
+import { Flags } from "./Flags";
+import { Source } from "./Source";
 
 type Exchange = {
   question: string;
   answer: string;
   citations: Citation[];
-  searched: boolean;
-  evidenceCount?: number;
+  steps: string[];
+  checks?: Checks;
   finished: boolean;
   error?: string;
 };
@@ -28,18 +30,18 @@ export function Chat() {
       setExchanges((all) => all.map((e, i) => (i === index ? { ...e, ...change(e) } : e)));
     setExchanges((all) => [
       ...all,
-      { question: asked, answer: "", citations: [], searched: false, finished: false },
+      { question: asked, answer: "", citations: [], steps: [], finished: false },
     ]);
     try {
       await askQuestion(asked, (event) => {
-        if (event.type === "generating") {
-          update((e) => ({
-            searched: true,
-            answer: e.answer + event.delta,
-            evidenceCount: event.evidence_count ?? e.evidenceCount,
-          }));
+        if (event.type === "step") {
+          update((e) => ({ steps: [...e.steps, event.message] }));
+        } else if (event.type === "generating") {
+          update((e) => ({ answer: event.restart ? "" : e.answer + event.delta }));
         } else if (event.type === "done") {
-          update(() => ({ answer: event.content, citations: event.citations, finished: true }));
+          const { content, citations, figures, unsupported, skipped } = event;
+          const checks = { figures, unsupported, skipped };
+          update(() => ({ answer: content, citations, checks, finished: true }));
         } else if (event.type === "error") {
           update(() => ({ error: event.message }));
         }
@@ -79,13 +81,12 @@ function Answer({ exchange }: { exchange: Exchange }) {
       <details role="group" aria-label="Steps" open={!exchange.finished}>
         <summary>Steps</summary>
         <ol>
-          <li>{exchange.searched ? "Searched your Filings" : "Searching your Filings…"}</li>
-          {exchange.searched && (
-            <li>
-              {exchange.finished ? "Wrote" : "Writing"} the answer from {exchange.evidenceCount}{" "}
-              pieces of evidence
+          {exchange.steps.map((step, i) => (
+            <li key={i}>
+              {step}
+              {!exchange.finished && !exchange.error && i === exchange.steps.length - 1 && "…"}
             </li>
-          )}
+          ))}
         </ol>
       </details>
       {/* Split on markers so each one that resolves becomes a button. */}
@@ -106,17 +107,12 @@ function Answer({ exchange }: { exchange: Exchange }) {
           );
         })}
       </p>
+      {exchange.checks && <Flags {...exchange.checks} />}
       {exchange.error && <p role="alert">{exchange.error}</p>}
       {shown && (
         <aside aria-label={`Evidence ${shown.marker}`}>
           <blockquote>{shown.evidence.text}</blockquote>
-          <a
-            href={filingPageUrl(shown.evidence.location.filing_id, shown.evidence.location.page)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {shown.evidence.location.filing_name}, page {shown.evidence.location.page}
-          </a>
+          <Source evidence={shown.evidence} />
         </aside>
       )}
     </article>

@@ -25,12 +25,20 @@ uv run python -m evals.run --retrieval-only
 uv run python -m evals.run
 ```
 
-The first run downloads the pages into `data/eval/` and ingests them. It reports, for the
-dense-only Baseline and for hybrid Retrieval:
+The first run downloads the pages into `data/eval/` and ingests them. By default it compares
+`hybrid` (the plain path) with `agent`; `--modes dense hybrid agent` adds the dense-only
+Baseline, and `--no-web` runs the agent without Web search. It reports:
 
-- **hit rate**: the answering page is among the Evidence found
+- **hit rate**: the answering page is among the Evidence Retrieval finds
 - **correct**: the Answer states an accepted value, within 1%, that the Question did not give.
   Other numbers in the Answer are not checked, so read the saved Answers before trusting a score
 
-Answers come from the Groq model alone, with no fallback, so runs are comparable. The script waits
-between Questions to stay under the free per-minute limit.
+`--questions evals/questions_sec.jsonl` asks eight Questions whose answers are only in the SEC
+financial data (load `2018q1.zip` first). Each accepted value was computed from the loaded
+figures. The plain path cannot see that data, so there the comparison shows only whether Table
+query works.
+
+Answers come from the Groq models alone, with no fallback, so runs are comparable. The script
+waits between Questions and waits out the free per-minute limit. A run in which the agent passed
+over routing, grading, verification or a rewrite is retried, then refused. Free daily limits
+allow only a few full runs.
