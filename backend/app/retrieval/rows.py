@@ -36,6 +36,8 @@ def evidence_from(chunk: ChunkRecord) -> list[Evidence]:
         )
         text = " | ".join([caption, *parts] if caption else parts)
         found.append(
-            Evidence("table_row", text, location(row[0] if row else None), chunk.id, figures)
+            Evidence(
+                "table_row", text, location(row[0] if row else None), chunk.id, figures, caption
+            )
         )
     return found

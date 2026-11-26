@@ -32,3 +32,6 @@ class Settings(BaseSettings):
     cloudflare_base_url: str = "https://api.cloudflare.com/client/v4"
     cloudflare_daily_neurons: float = 10_000
     max_answer_tokens: int = 1000
+
+    retrieval_k: int = 5  # Chunks of Evidence per Question
+    max_prompt_tokens: int = 4000

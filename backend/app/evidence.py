@@ -28,3 +28,4 @@ class Evidence:
     location: SourceLocation
     chunk_id: uuid.UUID
     figures: tuple[Figure, ...] = ()
+    caption: str = ""  # of the table a row comes from

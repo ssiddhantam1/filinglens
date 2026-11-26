@@ -4,11 +4,11 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] LLM provider with Groq primary and OpenRouter fallback on 429
-- [ ] Context capped near 4K tokens
-- [ ] Typed SSE events: retrieving, generating, done
-- [ ] Evidence saved with the Answer; every Citation resolves to one
-- [ ] Says it does not know when no Evidence is found
-- [ ] Filing text is treated as data, never as instructions
+- [x] LLM provider with Groq primary and OpenRouter fallback on 429
+- [x] Context capped near 4K tokens
+- [x] Typed SSE events: retrieving, generating, done
+- [x] Evidence saved with the Answer; every Citation resolves to one
+- [x] Says it does not know when no Evidence is found
+- [x] Filing text is treated as data, never as instructions

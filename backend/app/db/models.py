@@ -93,3 +93,32 @@ class ProviderUsage(Base):
     provider: Mapped[str] = mapped_column(primary_key=True)
     day: Mapped[date] = mapped_column(primary_key=True)
     used: Mapped[float]
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user_id()
+    role: Mapped[str]  # question or answer
+    content: Mapped[str]
+    question_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("messages.id"))
+    created_at: Mapped[datetime] = _created_at()
+    question: Mapped["Message | None"] = relationship(remote_side=[id])
+
+
+class EvidenceRecord(Base):
+    """Evidence given to the model for an Answer, copied so it outlives its source (ADR 0001)."""
+
+    __tablename__ = "evidence"
+    __table_args__ = (UniqueConstraint("message_id", "marker"),)
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user_id()
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    marker: Mapped[int]
+    kind: Mapped[str]
+    text: Mapped[str]
+    location: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    figures: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    message: Mapped[Message] = relationship()

@@ -36,6 +36,11 @@ def settings(migrated_database: str, tmp_path: Path) -> Iterator[Settings]:
     yield Settings(_env_file=None, database_url=migrated_database, data_dir=tmp_path)
     engine = create_engine(migrated_database)
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE filings, ingestion_jobs, chunks, provider_usage CASCADE"))
+        connection.execute(
+            text(
+                "TRUNCATE filings, ingestion_jobs, chunks, provider_usage, messages, evidence "
+                "CASCADE"
+            )
+        )
         connection.execute(text("DELETE FROM users WHERE id != :id"), {"id": DEFAULT_USER_ID})
     engine.dispose()

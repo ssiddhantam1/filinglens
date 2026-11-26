@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api import filings, health
+from app.answering.answer import Answering
+from app.api import filings, health, questions
 from app.core.config import Settings
 from app.db.session import make_session_factory
 from app.ingestion.docling_parser import DoclingParser
@@ -49,6 +50,14 @@ def create_app(
         min_dense_score=settings.min_dense_score,
         min_rerank_score=settings.min_rerank_score,
     )
+    app.state.answering = Answering(
+        app.state.sessions,
+        app.state.retrieval,
+        providers.chat,
+        k=settings.retrieval_k,
+        max_prompt_tokens=settings.max_prompt_tokens,
+    )
     app.include_router(health.router)
     app.include_router(filings.router)
+    app.include_router(questions.router)
     return app
