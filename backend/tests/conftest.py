@@ -3,8 +3,9 @@ import os
 import pytest
 from alembic import command
 from alembic.config import Config
-from app.core.config import Settings
 from sqlalchemy import create_engine, make_url, text
+
+from app.core.config import Settings
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://localhost/filinglens_test"

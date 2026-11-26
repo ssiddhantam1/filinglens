@@ -1,6 +1,7 @@
+from sqlalchemy import select
+
 from app.db.models import DEFAULT_USER_ID, User
 from app.db.session import make_session_factory
-from sqlalchemy import select
 
 
 def test_migrated_database_holds_the_default_user(settings):

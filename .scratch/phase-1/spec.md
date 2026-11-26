@@ -12,3 +12,13 @@ An analyst uploads a Filing, watches its Ingestion job finish, asks a Question a
 Out of scope: agent graph, Web search, Table query, Number check (Phase 2); auth, history, CI, Docker Compose (Phase 3).
 
 Stack: FastAPI, Postgres, ChromaDB, LangChain/LangGraph where it earns its place, React + TypeScript. See `docs/adr/`.
+
+## Test seams
+
+Tests observe behaviour only here:
+
+1. The HTTP API, with fake parser and Providers.
+2. The parser: PDF in, text and table blocks with page and bounding box out.
+3. Chunking: blocks in, Chunks out.
+4. The Provider interfaces, with adapters tested against a fake HTTP transport.
+5. Retrieval: Question, user and k in, Evidence and Strength signal out.

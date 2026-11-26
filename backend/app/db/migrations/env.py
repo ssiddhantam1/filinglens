@@ -1,7 +1,8 @@
 from alembic import context
+from sqlalchemy import create_engine
+
 from app.core.config import Settings
 from app.db.models import Base
-from sqlalchemy import create_engine
 
 url = context.config.get_main_option("sqlalchemy.url") or Settings().database_url
 
