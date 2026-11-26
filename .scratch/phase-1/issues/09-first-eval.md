@@ -4,8 +4,12 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] 10 Eval questions with expected answers in backend/evals/
-- [ ] Script reports retrieval hit rate and answer correctness for both modes
-- [ ] Real Providers are called only by this script
+- [x] 10 Eval questions with expected answers in backend/evals/
+- [x] Script reports retrieval hit rate and answer correctness for both modes
+- [x] Real Providers are called only by this script
+
+## Comments
+
+Built and tested with fake Providers. The first real run needs the keys in `.env`.

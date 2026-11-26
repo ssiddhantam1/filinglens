@@ -35,7 +35,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.File"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["app", "tests"]
+files = ["app", "tests", "evals"]
 plugins = ["pydantic.mypy"]
 check_untyped_defs = true
 
