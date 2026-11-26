@@ -69,7 +69,7 @@ class Retrieval:
                 for chunk in session.scalars(
                     select(ChunkRecord)
                     .options(joinedload(ChunkRecord.filing))
-                    .where(ChunkRecord.user_id == user_id)
+                    .where(ChunkRecord.user_id == user_id, ChunkRecord.indexed)
                 )
             }
         dense = [chunk_id for chunk_id in similarity if chunk_id in chunks]

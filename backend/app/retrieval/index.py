@@ -30,6 +30,10 @@ class VectorIndex:
             metadatas=[{"user_id": str(user_id)} for _ in chunk_ids],
         )
 
+    def clear(self) -> None:
+        if ids := self._collection.get(include=[])["ids"]:
+            self._collection.delete(ids=ids)
+
     def nearest(
         self, vector: Sequence[float], user_id: uuid.UUID, count: int
     ) -> list[tuple[uuid.UUID, float]]:

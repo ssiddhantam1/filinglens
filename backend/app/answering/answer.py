@@ -10,7 +10,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.answering.citations import resolve_citations
-from app.answering.context import build_prompt
+from app.answering.prompt import build_prompt
 from app.db.models import EvidenceRecord, Message
 from app.evidence import Evidence
 from app.providers.base import ChatModel, ProviderError
@@ -67,7 +67,13 @@ class Answering:
             {"marker": n, "evidence": to_jsonable_python(asdict(evidence[n - 1]))} for n in cited
         ]
         yield Event(
-            "done", {"answer_id": str(answer_id), "content": content, "citations": citations}
+            "done",
+            {
+                "answer_id": str(answer_id),
+                "content": content,
+                "citations": citations,
+                "reranked": found.strength.reranked,
+            },
         )
 
     def _save(

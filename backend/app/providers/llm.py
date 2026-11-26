@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 
 import httpx
 
-from app.providers.base import ChatModel, Message, ProviderError
+from app.providers.base import ChatMessage, ChatModel, ProviderError
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ class OpenAICompatibleChat:
         self._model, self._max_tokens = model, max_tokens
         self._client = httpx.Client(base_url=base_url, transport=transport, timeout=60)
 
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+    def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         if not self._api_key:
             raise ProviderError(f"No {self._name} API key is set in .env.")
         body = {
@@ -36,6 +36,7 @@ class OpenAICompatibleChat:
             "stream": True,
         }
         headers = {"Authorization": f"Bearer {self._api_key}"}
+        said = False
         try:
             with self._client.stream(
                 "POST", "chat/completions", json=body, headers=headers
@@ -47,13 +48,18 @@ class OpenAICompatibleChat:
                         continue
                     data = line.removeprefix("data:").strip()
                     if data == "[DONE]":
+                        if not said:
+                            raise ProviderError(f"{self._name} sent an empty reply.")
                         return
                     event = json.loads(data)
                     if "error" in event:
                         raise ProviderError(f"{self._name} failed while replying.")
                     for choice in event.get("choices", []):
                         if piece := choice.get("delta", {}).get("content"):
+                            said = True
                             yield piece
+                        if choice.get("finish_reason") == "length":
+                            raise ProviderError(f"{self._name} ran out of room mid-answer.")
                 # A reply that stops without saying it is finished was cut off.
                 raise ProviderError(f"{self._name} stopped before finishing.")
         except (httpx.HTTPError, json.JSONDecodeError) as error:
@@ -66,7 +72,7 @@ class FallbackChat:
     def __init__(self, models: Sequence[ChatModel]) -> None:
         self._models = models
 
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+    def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         failure = ProviderError("No chat model is configured.")
         for model in self._models:
             started = False

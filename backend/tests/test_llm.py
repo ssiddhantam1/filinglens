@@ -5,10 +5,10 @@ import json
 import httpx
 import pytest
 
-from app.providers.base import Message, ProviderError
+from app.providers.base import ChatMessage, ProviderError
 from app.providers.llm import FallbackChat, OpenAICompatibleChat
 
-QUESTION: list[Message] = [{"role": "user", "content": "Hello?"}]
+QUESTION: list[ChatMessage] = [{"role": "user", "content": "Hello?"}]
 
 
 def sse(*pieces: str) -> httpx.Response:
@@ -95,3 +95,15 @@ def test_an_error_inside_a_started_stream_is_not_retried_elsewhere():
     assert next(stream) == "Half"
     with pytest.raises(ProviderError):
         next(stream)
+
+
+@pytest.mark.parametrize(
+    ("said", "reason"), [("Half an ans", "length"), ("", "stop")], ids=["cut off", "empty"]
+)
+def test_a_reply_that_is_cut_off_or_empty_is_a_failure(said, reason):
+    def handler(_):
+        event = {"choices": [{"delta": {"content": said}, "finish_reason": reason}]}
+        return httpx.Response(200, text=f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n")
+
+    with pytest.raises(ProviderError):
+        list(chat("Groq", handler).stream(QUESTION))

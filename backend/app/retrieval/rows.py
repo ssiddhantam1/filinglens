@@ -5,7 +5,10 @@ import re
 from app.db.models import ChunkRecord
 from app.evidence import Evidence, Figure, SourceLocation
 
-_SCALE = re.compile(r"\b(thousands|millions|billions)\b", re.IGNORECASE)
+_SCALE = re.compile(r"\b(thousand|million|billion)s?\b", re.IGNORECASE)
+# Figures the table's scale does not apply to: per-share amounts and counts.
+_UNSCALED = re.compile(r"per share|\bshares\b|\bnumber of\b|\bratio\b", re.IGNORECASE)
+_YEAR = re.compile(r"^(19|20)\d\d$")
 _NUMBER = re.compile(r"^[($€£\s-]*\d[\d,.\s]*[)%\s]*$")
 
 
@@ -24,15 +27,18 @@ def evidence_from(chunk: ChunkRecord) -> list[Evidence]:
 
     caption, header = table["caption"], table["header"]
     scale = _SCALE.search(" ".join([caption, *header]))
-    unit = scale.group(1).lower() if scale else ""
+    unit = f"{scale.group(1).lower()}s" if scale else ""
     found = []
     for row in table["rows"]:
         cells = [(column, value) for column, value in zip(header, row, strict=False) if value]
         parts = [f"{column}: {value}" if column else value for column, value in cells]
         # The first cell names the row, unless its column has a heading and it is a number.
-        labelled = bool(row) and (not header[0] or not _NUMBER.match(row[0]))
+        labelled = bool(row) and (
+            not header[0] or not _NUMBER.match(row[0]) or bool(_YEAR.match(row[0]))
+        )
+        label = row[0] if labelled else ""
         figures = tuple(
-            Figure(column, value, "%" if "%" in value else unit)
+            Figure(column, value, _unit(value, f"{label} {column}", unit))
             for column, value in list(zip(header, row, strict=False))[int(labelled) :]
             if _NUMBER.match(value)
         )
@@ -48,3 +54,9 @@ def evidence_from(chunk: ChunkRecord) -> list[Evidence]:
             )
         )
     return found
+
+
+def _unit(value: str, described_by: str, table_unit: str) -> str:
+    if "%" in value:
+        return "%"
+    return "" if _UNSCALED.search(described_by) else table_unit

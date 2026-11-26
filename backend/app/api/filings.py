@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.api.users import current_user
 from app.db.models import ChunkRecord, Filing, IngestionJob
@@ -131,9 +132,7 @@ def get_job(request: Request, user_id: CurrentUser, job_id: uuid.UUID) -> Ingest
 @router.get("/filings/{filing_id}/chunks", response_model=list[ChunkOut])
 def list_chunks(request: Request, user_id: CurrentUser, filing_id: uuid.UUID) -> list[ChunkRecord]:
     with request.app.state.sessions() as session:
-        filing = session.get(Filing, filing_id)
-        if filing is None or filing.user_id != user_id:
-            raise HTTPException(404, "No such Filing.")
+        _owned_filing(session, filing_id, user_id)
         return list(
             session.scalars(
                 select(ChunkRecord)
@@ -146,12 +145,17 @@ def list_chunks(request: Request, user_id: CurrentUser, filing_id: uuid.UUID) ->
 @router.get("/filings/{filing_id}/file")
 def open_file(request: Request, user_id: CurrentUser, filing_id: uuid.UUID) -> FileResponse:
     with request.app.state.sessions() as session:
-        filing = session.get(Filing, filing_id)
-        if filing is None or filing.user_id != user_id:
-            raise HTTPException(404, "No such Filing.")
+        filing = _owned_filing(session, filing_id, user_id)
         return FileResponse(
             filing.path,
             media_type="application/pdf",
             filename=filing.name,
             content_disposition_type="inline",
         )
+
+
+def _owned_filing(session: Session, filing_id: uuid.UUID, user_id: uuid.UUID) -> Filing:
+    filing = session.get(Filing, filing_id)
+    if filing is None or filing.user_id != user_id:
+        raise HTTPException(404, "No such Filing.")
+    return filing

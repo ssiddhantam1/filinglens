@@ -24,12 +24,12 @@ class Reranker(Protocol):
         ...
 
 
-class Message(TypedDict):
+class ChatMessage(TypedDict):
     role: str
     content: str
 
 
 class ChatModel(Protocol):
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+    def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         """The reply, piece by piece."""
         ...

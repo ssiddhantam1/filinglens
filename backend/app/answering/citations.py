@@ -1,7 +1,8 @@
 import re
 
-# [1], [1, 2] and the 【1†L3】 form some models write.
-_MARKER = re.compile(r"\s?(?:\[(\d+(?:\s*,\s*\d+)*)\]|【(\d+)[^】]*】)")
+# [1], [1, 2], [1-3] and the 【1†L3】 form some models write. Four digits is a year, not a marker.
+_ITEM = r"\d{1,3}(?:\s*[-–]\s*\d{1,3})?"
+_MARKER = re.compile(rf"\s?(?:\[({_ITEM}(?:\s*[,;]\s*{_ITEM})*)\]|【(\d{{1,3}})[^】]*】)")
 
 
 def resolve_citations(answer: str, evidence_count: int) -> tuple[str, list[int]]:
@@ -9,8 +10,10 @@ def resolve_citations(answer: str, evidence_count: int) -> tuple[str, list[int]]
     cited: set[int] = set()
 
     def rewrite(match: re.Match[str]) -> str:
-        numbers = [int(n) for n in re.findall(r"\d+", match.group(1) or match.group(2))]
-        valid = [n for n in numbers if 1 <= n <= evidence_count]
+        valid: list[int] = []
+        for item in re.findall(_ITEM, match.group(1) or match.group(2)):
+            ends = [int(n) for n in re.findall(r"\d+", item)]
+            valid += range(max(ends[0], 1), min(ends[-1], evidence_count) + 1)
         cited.update(valid)
         if not valid:
             return ""

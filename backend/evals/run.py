@@ -11,6 +11,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import httpx
 from alembic import command
@@ -29,11 +30,12 @@ from app.providers.llm import OpenAICompatibleChat
 HERE = Path(__file__).parent
 DATASET = "https://huggingface.co/datasets/G4KMU/t2-ragbench/resolve/main/data/FinQA"
 TOLERANCE = 0.01  # allows the usual rounding to one decimal place
-ATTEMPTS = 3
+ATTEMPTS = 3  # the free per-minute limit may need waiting out
+RERANK_SKIPPED = "Reranking was skipped, so this would not measure hybrid search."
 
 
 @dataclass(frozen=True)
-class Question:
+class EvalQuestion:
     id: str
     question: str
     source: str  # the page that answers it
@@ -49,7 +51,7 @@ class Result:
 
 
 @dataclass(frozen=True)
-class Report:
+class Scorecard:
     results: list[Result]
 
     @property
@@ -66,16 +68,27 @@ def filing_name(source: str) -> str:
     return "-".join(Path(source).parts[-3:])  # ETR-2008-page_1.pdf
 
 
-def is_correct(answer: str, accepted: Sequence[float]) -> bool:
-    text = re.sub(r"\[\d+\]", " ", answer).replace("−", "-").replace(",", "")
-    text = re.sub(r"\(\$?(\d+(?:\.\d+)?)\)", r"-\1", text)  # (7.4) means -7.4
-    stated = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
+def is_correct(answer: str, accepted: Sequence[float], question: str = "") -> bool:
+    """Whether the Answer states an accepted value that the Question did not already give."""
+    given = set(_numbers(question))
+    stated = [n for n in _numbers(re.sub(r"\[\d+\]", " ", answer)) if n not in given]
     return any(abs(n - a) <= TOLERANCE * abs(a) for n in stated for a in accepted)
+
+
+def _numbers(text: str) -> list[float]:
+    text = text.replace("−", "-").replace(",", "")
+    text = re.sub(r"\(\$?(\d+(?:\.\d+)?)\)", r"-\1", text)  # (7.4) means -7.4
+    return [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
 
 
 def ingest(app: FastAPI, pages: Mapping[str, Path]) -> None:
     """Uploads each page that is not yet a finished Filing."""
-    client = TestClient(app)
+    # Entering the client runs startup, which fails jobs left over from a stopped run.
+    with TestClient(app) as client:
+        _upload(client, pages)
+
+
+def _upload(client: TestClient, pages: Mapping[str, Path]) -> None:
     for source, path in pages.items():
         files = {"file": (filing_name(source), path.read_bytes(), "application/pdf")}
         response = client.post("/filings", files=files)
@@ -89,16 +102,17 @@ def ingest(app: FastAPI, pages: Mapping[str, Path]) -> None:
 
 
 def evaluate(
-    app: FastAPI, questions: Sequence[Question], answer: bool = True, pause: float = 0
-) -> Report:
+    app: FastAPI, questions: Sequence[EvalQuestion], answer: bool = True, pause: float = 0
+) -> Scorecard:
     settings: Settings = app.state.settings
     results = []
     for number, question in enumerate(questions):
         found = app.state.retrieval.retrieve(
             question.question, DEFAULT_USER_ID, settings.retrieval_k
         )
-        if settings.retrieval_mode == "hybrid" and not found.strength.reranked:
-            raise ProviderError("Reranking was skipped, so this would not measure hybrid search.")
+        hybrid = settings.retrieval_mode == "hybrid"
+        if hybrid and not found.strength.reranked:
+            raise ProviderError(RERANK_SKIPPED)
         wanted = filing_name(question.source)
         result = Result(
             question.id,
@@ -108,20 +122,24 @@ def evaluate(
         if answer:
             if number:
                 time.sleep(pause)
-            content = _answer(app, question.question, pause)
-            result = replace(result, correct=is_correct(content, question.answers), answer=content)
+            done = _answer(app, question.question, pause)
+            if hybrid and not done["reranked"]:
+                raise ProviderError(RERANK_SKIPPED)
+            content = done["content"]
+            correct = is_correct(content, question.answers, question.question)
+            result = replace(result, correct=correct, answer=content)
         results.append(result)
-    return Report(results)
+    return Scorecard(results)
 
 
-def _answer(app: FastAPI, question: str, pause: float) -> str:
+def _answer(app: FastAPI, question: str, pause: float) -> dict[str, Any]:
     message = ""
     for attempt in range(ATTEMPTS):
         if attempt:
             time.sleep(max(pause, 1) * 2)
         last = list(app.state.answering.answer(question, DEFAULT_USER_ID))[-1]
         if last.type == "done":
-            return str(last.data["content"])
+            return last.data
         message = last.data["message"]
     raise ProviderError(message)
 
@@ -157,7 +175,8 @@ def main() -> None:
     command.upgrade(migrations, "head")
 
     questions = [
-        Question(**json.loads(line)) for line in (HERE / "questions.jsonl").read_text().splitlines()
+        EvalQuestion(**json.loads(line))
+        for line in (HERE / "questions.jsonl").read_text().splitlines()
     ]
     pages = download((HERE / "corpus.txt").read_text().split(), folder / "pages")
 
@@ -172,20 +191,20 @@ def main() -> None:
     )
     providers = replace(providers, chat=groq)
 
-    reports = {}
+    scores = {}
     for mode in ("dense", "hybrid"):
         app = create_app(base.model_copy(update={"retrieval_mode": mode}), providers=providers)
         ingest(app, pages)
-        reports[mode] = evaluate(app, questions, not arguments.retrieval_only, arguments.pause)
+        scores[mode] = evaluate(app, questions, not arguments.retrieval_only, arguments.pause)
 
     print(f"{'mode':8} {'hit rate':>8} {'correct':>8}")
-    for mode, report in reports.items():
-        correct = "-" if report.correct_rate is None else f"{report.correct_rate:.0%}"
-        print(f"{mode:8} {report.hit_rate:>8.0%} {correct:>8}")
+    for mode, card in scores.items():
+        correct = "-" if card.correct_rate is None else f"{card.correct_rate:.0%}"
+        print(f"{mode:8} {card.hit_rate:>8.0%} {correct:>8}")
     output = folder / "last-run.json"
     output.write_text(
         json.dumps(
-            {mode: [r.__dict__ for r in report.results] for mode, report in reports.items()},
+            {mode: [r.__dict__ for r in card.results] for mode, card in scores.items()},
             indent=2,
         )
     )

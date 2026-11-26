@@ -3,8 +3,7 @@
 from collections.abc import Sequence
 
 from app.evidence import Evidence
-from app.ingestion.chunking import estimate_tokens
-from app.providers.base import Message
+from app.providers.base import ChatMessage
 
 SYSTEM = """\
 You are FilingLens, a research assistant answering questions about public companies.
@@ -16,40 +15,55 @@ If the evidence does not answer the question, say you don't know.
 Give research facts only, never investment advice."""
 
 
-def estimate_prompt_tokens(messages: Sequence[Message]) -> int:
-    return sum(estimate_tokens(message["content"]) for message in messages)
+def estimate_prompt_tokens(messages: Sequence[ChatMessage]) -> int:
+    # Figures take more tokens than prose, so allow three characters per token here.
+    return sum(-(-len(message["content"]) // 3) for message in messages)
 
 
 def build_prompt(
     question: str, evidence: Sequence[Evidence], max_tokens: int
-) -> tuple[list[Message], list[Evidence]]:
+) -> tuple[list[ChatMessage], list[Evidence]]:
     """The messages to send, and the Evidence that fitted, in marker order from 1."""
 
-    def messages(lines: list[str]) -> list[Message]:
+    def messages(lines: list[str]) -> list[ChatMessage]:
         body = "\n".join(lines)
         return [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": f"<evidence>\n{body}\n</evidence>\n\nQuestion: {question}"},
         ]
 
+    def fits(lines: list[str]) -> bool:
+        return estimate_prompt_tokens(messages(lines)) <= max_tokens
+
     lines: list[str] = []
     used: list[Evidence] = []
     previous = None
     for item in evidence:
-        added = []
-        text = item.text
-        if item.kind == "table_row":
-            if item.chunk_id != previous:
-                added.append(f"Table on page {item.location.page}: {_clean(item.caption)}")
-            text = text.removeprefix(f"{item.caption} | ")
-        where = f"{item.location.filing_name}, page {item.location.page}"
-        added.append(f"[{len(used) + 1}] ({_clean(where)}) {_clean(text)}")
-        if estimate_prompt_tokens(messages(lines + added)) > max_tokens:
-            break
+        added = _lines(item, len(used) + 1, item.chunk_id != previous)
+        if not fits(lines + added):
+            continue  # a shorter piece further down may still fit
         lines += added
         used.append(item)
         previous = item.chunk_id
+    if evidence and not used:
+        # Nothing fits whole, so send the start of the best piece.
+        added = _lines(evidence[0], 1, True)
+        while not fits(added) and len(added[-1]) > 100:
+            added[-1] = added[-1][: len(added[-1]) * 3 // 4]
+        lines, used = added, [evidence[0]]
     return messages(lines), used
+
+
+def _lines(item: Evidence, marker: int, new_table: bool) -> list[str]:
+    lines = []
+    text = item.text
+    if item.kind == "table_row":
+        if new_table:
+            lines.append(f"Table on page {item.location.page}: {_clean(item.caption)}")
+        text = text.removeprefix(f"{item.caption} | ")
+    where = f"{item.location.filing_name}, page {item.location.page}"
+    lines.append(f"[{marker}] ({_clean(where)}) {_clean(text)}")
+    return lines
 
 
 def _clean(text: str) -> str:

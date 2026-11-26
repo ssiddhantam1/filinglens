@@ -12,3 +12,7 @@
 - [x] Evidence saved with the Answer; every Citation resolves to one
 - [x] Says it does not know when no Evidence is found
 - [x] Filing text is treated as data, never as instructions
+
+## Comments
+
+Review follow-up not built: Groq and OpenRouter have no daily Budget of their own. A refusal (including 429) moves on to the fallback.

@@ -1,11 +1,14 @@
 """The Eval script, run here with fake Providers."""
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import update
 
+from app.db.models import IngestionJob
 from app.ingestion.blocks import TextBlock
 from app.main import create_app
 from app.providers.base import ProviderError
-from evals.run import Question, evaluate, ingest, is_correct
+from evals.run import EvalQuestion, evaluate, ingest, is_correct
 from tests.fakes import FakeChat, FakeParser, FakeReranker, fake_providers
 
 
@@ -40,8 +43,8 @@ def test_reports_hit_rate_and_correctness(settings, tmp_path):
     ingest(app, {"dev/pdf/ETR/2008/page_1.pdf": page})
     ingest(app, {"dev/pdf/ETR/2008/page_1.pdf": page})  # a second run skips what is loaded
     questions = [
-        Question("q1", "What was interest?", "dev/pdf/ETR/2008/page_1.pdf", [19.5]),
-        Question("q2", "What was revenue?", "dev/pdf/ETR/2008/page_2.pdf", [7.0]),
+        EvalQuestion("q1", "What was interest?", "dev/pdf/ETR/2008/page_1.pdf", [19.5]),
+        EvalQuestion("q2", "What was revenue?", "dev/pdf/ETR/2008/page_2.pdf", [7.0]),
     ]
 
     report = evaluate(app, questions)
@@ -60,4 +63,25 @@ def test_a_run_with_reranking_skipped_is_refused(settings, tmp_path):
     ingest(app, {"dev/pdf/ETR/2008/page_1.pdf": page})
 
     with pytest.raises(ProviderError, match="[Rr]erank"):
-        evaluate(app, [Question("q1", "Net sales?", "x", [1.0])], answer=False)
+        evaluate(app, [EvalQuestion("q1", "Net sales?", "x", [1.0])], answer=False)
+
+
+def test_a_figure_repeated_from_the_question_does_not_count():
+    question = "What share of the $39 million rise came from transmission?"
+
+    assert not is_correct("The rise was $39 million.", [39.2], question)
+    assert is_correct("It was 15.6% of $39 million.", [15.6], question)
+
+
+def test_a_page_left_half_loaded_by_a_stopped_run_is_loaded_again(settings, tmp_path):
+    app = create_app(settings, parser=FakeParser(), providers=fake_providers())
+    page = tmp_path / "page_1.pdf"
+    page.write_bytes(b"%PDF-1.7 one")
+    pages = {"dev/pdf/ETR/2008/page_1.pdf": page}
+    ingest(app, pages)
+    with app.state.sessions.begin() as session:
+        session.execute(update(IngestionJob).values(status="running"))
+
+    ingest(app, pages)
+
+    assert TestClient(app).get("/filings").json()[0]["status"] == "done"

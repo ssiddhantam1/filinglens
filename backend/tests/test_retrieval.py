@@ -182,3 +182,47 @@ def test_a_table_whose_first_column_is_data_keeps_every_figure(settings):
         ("$61,236", "thousands"),
         ("($2,791)", "thousands"),
     ]
+
+
+def test_units_are_not_given_to_years_or_per_share_figures(settings):
+    table = TableBlock(
+        header=("Year", "Net sales", "Earnings per share", "Shares"),
+        rows=(("2019", "1,450", "$2.10", "300"),),
+        caption="(in thousand)",
+        page=1,
+        bbox=(1, 2, 3, 4),
+    )
+    app, _, _ = ingest(settings, [table])
+
+    [row] = app.state.retrieval.retrieve("net sales", DEFAULT_USER_ID, k=1).evidence
+
+    assert row.location.row == "2019"
+    assert [(f.column, f.unit) for f in row.figures] == [
+        ("Net sales", "thousands"),
+        ("Earnings per share", ""),
+        ("Shares", ""),
+    ]
+
+
+def test_chunks_that_were_never_indexed_are_not_retrieved(settings):
+    blocks = [paragraph(f"Dividend {n}. " + "words " * 300, n) for n in range(1, 21)]
+    app, _, _ = ingest(settings, blocks, embedder=FakeEmbedder(fail_after=16))
+    app.state.providers.embedder.fail_after = None
+
+    found = app.state.retrieval.retrieve("dividend", DEFAULT_USER_ID, k=20)
+
+    assert len(found.evidence) == 16
+
+
+def test_a_stopped_rebuild_can_resume(settings):
+    blocks = [paragraph(f"Paragraph {n}. " + "words " * 300, n) for n in range(1, 41)]
+    app, _, _ = ingest(settings, blocks)
+    embedder = FakeEmbedder(fail_after=16)
+    state = app.state
+    with pytest.raises(ProviderError):
+        rebuild_index(state.sessions, embedder, state.index)
+    embedder.fail_after = None
+
+    rebuild_index(state.sessions, embedder, state.index, resume=True)
+
+    assert len(embedder.embedded) == 40

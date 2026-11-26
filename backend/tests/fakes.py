@@ -6,7 +6,7 @@ from typing import Any
 
 from app.ingestion.blocks import Block, TextBlock
 from app.ingestion.parser import ParseError
-from app.providers.base import BudgetExhausted, Message, ProviderError
+from app.providers.base import BudgetExhausted, ChatMessage, ProviderError
 from app.providers.factory import Providers
 
 PDF_BYTES = b"%PDF-1.7 fake filing"
@@ -69,9 +69,9 @@ class FakeChat:
     def __init__(self, *pieces: str, error: ProviderError | None = None) -> None:
         self.pieces = pieces or ("Net sales rose ", "[1].")
         self.error = error
-        self.calls: list[list[Message]] = []
+        self.calls: list[list[ChatMessage]] = []
 
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+    def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         self.calls.append(list(messages))
         yield from self.pieces
         if self.error:

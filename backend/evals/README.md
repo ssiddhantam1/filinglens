@@ -29,7 +29,8 @@ The first run downloads the pages into `data/eval/` and ingests them. It reports
 dense-only Baseline and for hybrid Retrieval:
 
 - **hit rate**: the answering page is among the Evidence found
-- **correct**: the Answer contains an accepted value, within 1%
+- **correct**: the Answer states an accepted value, within 1%, that the Question did not give.
+  Other numbers in the Answer are not checked, so read the saved Answers before trusting a score
 
 Answers come from the Groq model alone, with no fallback, so runs are comparable. The script waits
 between Questions to stay under the free per-minute limit.

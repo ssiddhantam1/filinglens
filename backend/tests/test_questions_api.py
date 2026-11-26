@@ -5,7 +5,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.answering.context import estimate_prompt_tokens
+from app.answering.prompt import estimate_prompt_tokens
 from app.api.users import current_user
 from app.db.models import User
 from app.db.session import make_session_factory
@@ -172,3 +172,28 @@ def test_a_blank_or_huge_question_is_rejected(settings):
 
     assert client.post("/questions", json={"question": "   "}).status_code == 422
     assert client.post("/questions", json={"question": "x" * 2001}).status_code == 422
+
+
+def test_evidence_too_long_for_the_cap_is_shortened_rather_than_reported_missing(settings):
+    chat = FakeChat()
+    huge = TableBlock(header=("Net sales",), rows=(("1,000 " * 5000,),), page=2, bbox=(0, 0, 1, 1))
+
+    events = ask(client_with_filing(settings, [huge], chat=chat))
+
+    assert events[1][1]["evidence_count"] == 1
+    assert estimate_prompt_tokens(chat.calls[0]) <= settings.max_prompt_tokens
+
+
+def test_evidence_that_does_not_fit_does_not_push_out_what_follows(settings):
+    long_row = ("Net sales " + "1,000 " * 5000,)
+    table = TableBlock(
+        header=("Item",),
+        rows=(("Net sales a",), long_row, ("Net sales b",)),
+        page=2,
+        bbox=(0, 0, 1, 1),
+    )
+    chat = FakeChat()
+
+    ask(client_with_filing(settings, [table], chat=chat))
+
+    assert "Net sales b" in chat.calls[0][1]["content"]
