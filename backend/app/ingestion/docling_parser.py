@@ -2,6 +2,7 @@
 
 from functools import cached_property
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from app.ingestion.blocks import BBox, Block, TableBlock, TextBlock
@@ -10,6 +11,10 @@ from app.ingestion.parser import ParseError
 
 class DoclingParser:
     """OCR is off: annual reports carry their own text. Models download on first use."""
+
+    def __init__(self) -> None:
+        # Ingestion jobs share the models, which are large, so Filings are read one at a time.
+        self._lock = Lock()
 
     @cached_property
     def _converter(self) -> Any:
@@ -28,7 +33,8 @@ class DoclingParser:
         from docling_core.types.doc import TableItem, TextItem
 
         try:
-            document = self._converter.convert(path).document
+            with self._lock:
+                document = self._converter.convert(path).document
         except ConversionError as error:
             raise ParseError("The PDF could not be read. It may be damaged or locked.") from error
 
