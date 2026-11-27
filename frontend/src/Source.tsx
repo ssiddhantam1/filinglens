@@ -22,9 +22,11 @@ export function Source({ evidence }: { evidence: Evidence }) {
             </>
           )}
         </p>
-        <details>
-          <summary className="cursor-pointer">Query used</summary>
-          <pre className="mt-1 overflow-x-auto text-xs whitespace-pre-wrap">{query}</pre>
+        <details className="mt-2">
+          <summary className="cursor-pointer font-medium">Query used</summary>
+          <pre className="mt-1 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs whitespace-pre-wrap text-slate-200">
+            {query}
+          </pre>
         </details>
       </>
     );

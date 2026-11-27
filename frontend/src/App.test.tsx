@@ -262,6 +262,47 @@ describe("Questions", () => {
     expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument();
   });
 
+  it("offers to ask again when the models are rate limited", async () => {
+    const message = "The AI models are rate limited right now. Please try again later.";
+    const fetch = server({ answer: event("error", { message }) });
+    render(<App />);
+    await ask("Sales?");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Free model limit reached");
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await vi.waitFor(() => {
+      const asked = fetch.mock.calls.filter(([url]) => url === "/api/questions");
+      expect(asked.map(([, init]) => JSON.parse(init!.body as string).question)).toEqual([
+        "Sales?",
+        "Sales?",
+      ]);
+    });
+  });
+
+  it("closes the Evidence on request", async () => {
+    server({ answer });
+    render(<App />);
+    await ask("What were hardware sales?");
+    await userEvent.click(await screen.findByRole("button", { name: "Citation 2" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Close evidence" }));
+
+    expect(screen.queryByRole("complementary", { name: "Evidence 2" })).not.toBeInTheDocument();
+  });
+
+  it("suggests a Question only when its sample Filing is ready", async () => {
+    const sample = { id: "f1", name: "ETR-2017-page_26.pdf", job_id: "j1", status: "done" };
+    const fetch = server({ filings: [[sample]], answer });
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole("button", { name: /Wholesale Commodities/ }));
+
+    expect(await screen.findByText(/Hardware sales were 1,450/)).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith("/api/questions", expect.anything());
+    expect(screen.queryByRole("button", { name: /rider revenue/ })).not.toBeInTheDocument();
+  });
+
   it("reports a stream that ends early", async () => {
     server({ answer: event("step", { step: "search", message: "Searching" }) });
     render(<App />);

@@ -60,4 +60,27 @@ describe("Answer text", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(container).toHaveTextContent("read this");
   });
+
+  it("marks each checked figure with its status, and only whole figures", () => {
+    const { container } = render(
+      <AnswerText
+        text="In 2015 sales were $5 million [1], up 5% from **$5 million** and 1.5 before."
+        markers={[1]}
+        figures={[
+          { text: "$5 million", status: "verified" },
+          { text: "5%", status: "unverified" },
+          { text: "$5 million", status: "web" },
+        ]}
+        onCite={vi.fn()}
+      />,
+    );
+
+    expect(
+      [...container.querySelectorAll("mark")].map((m) => [m.textContent, m.dataset.status]),
+    ).toEqual([
+      ["$5 million", "verified"],
+      ["5%", "unverified"],
+      ["$5 million", "web"],
+    ]);
+  });
 });

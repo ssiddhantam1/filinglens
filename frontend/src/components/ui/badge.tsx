@@ -9,6 +9,8 @@ const badgeVariants = cva("inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs
       muted: "bg-muted text-muted-foreground",
       success: "bg-success/15 text-success",
       destructive: "bg-destructive/15 text-destructive",
+      warning: "bg-warning/15 text-warning",
+      web: "bg-web/15 text-web",
     },
   },
   defaultVariants: { variant: "muted" },

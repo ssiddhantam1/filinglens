@@ -1,35 +1,43 @@
 @import "tailwindcss";
 
-/* shadcn/ui colour tokens, following the system's light or dark setting. */
+/* shadcn/ui colour tokens. The design is light only. */
 :root {
-  color-scheme: light dark;
-  --background: light-dark(oklch(0.985 0.002 250), oklch(0.17 0.012 260));
-  --foreground: light-dark(oklch(0.21 0.02 260), oklch(0.95 0.005 250));
-  --card: light-dark(oklch(1 0 0), oklch(0.21 0.014 260));
-  --muted: light-dark(oklch(0.955 0.006 250), oklch(0.27 0.015 260));
-  --muted-foreground: light-dark(oklch(0.49 0.025 260), oklch(0.72 0.02 255));
-  --border: light-dark(oklch(0.9 0.008 255), oklch(0.32 0.016 260));
-  --primary: light-dark(oklch(0.47 0.17 262), oklch(0.76 0.11 262));
-  --primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.18 0.03 262));
-  --ring: light-dark(oklch(0.6 0.15 262), oklch(0.7 0.12 262));
-  --destructive: light-dark(oklch(0.5 0.19 27), oklch(0.76 0.13 25));
-  --success: light-dark(oklch(0.48 0.12 150), oklch(0.8 0.13 150));
-  --warning: light-dark(oklch(0.52 0.12 70), oklch(0.82 0.12 80));
+  color-scheme: light;
+  --background: oklch(0.973 0.005 255);
+  --foreground: oklch(0.25 0.035 258);
+  --card: oklch(1 0 0);
+  --sidebar: oklch(0.992 0.002 250);
+  --muted: oklch(0.955 0.008 255);
+  --muted-foreground: oklch(0.5 0.035 258);
+  --border: oklch(0.915 0.012 255);
+  --primary: oklch(0.42 0.14 262);
+  --primary-foreground: oklch(0.99 0 0);
+  --accent: oklch(0.94 0.03 262);
+  --ring: oklch(0.6 0.15 262);
+  --destructive: oklch(0.5 0.19 27);
+  --success: oklch(0.48 0.12 150);
+  --warning: oklch(0.52 0.12 65);
+  --web: oklch(0.48 0.16 290);
+  --highlight: oklch(0.75 0.15 80);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-sidebar: var(--sidebar);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-web: var(--web);
+  --color-highlight: var(--highlight);
 }
 
 @layer base {
@@ -40,6 +48,9 @@
 
 /* Answers are Markdown, whose elements Tailwind otherwise leaves unstyled. */
 @layer components {
+  .answer {
+    @apply text-[15px] leading-7;
+  }
   .answer > * + * {
     @apply mt-3;
   }
@@ -60,5 +71,23 @@
   }
   .answer pre {
     @apply overflow-x-auto rounded-md bg-muted p-3 text-sm;
+  }
+
+  /* Figures, as the Number check found them. */
+  .answer mark {
+    @apply border-b-2 bg-transparent font-semibold text-inherit tabular-nums;
+  }
+  .answer mark[data-status="verified"] {
+    @apply border-success/50;
+  }
+  .answer mark[data-status="web"] {
+    @apply border-dotted border-web;
+  }
+  .answer mark[data-status="unverified"] {
+    @apply rounded-t-sm border-warning bg-warning/15 px-0.5;
+  }
+  .answer mark[data-status="unverified"]::after {
+    content: "unverified";
+    @apply ml-1 align-super text-[9px] font-bold text-warning uppercase;
   }
 }

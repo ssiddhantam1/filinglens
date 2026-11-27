@@ -1,14 +1,14 @@
-import { SendHorizontal } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { ArrowUp, Check, Hourglass, LoaderCircle } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { AnswerText } from "./AnswerText";
 import { askQuestion, type Checks, type Citation, readConversation, Refused } from "./api";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Input } from "./components/ui/input";
-import { cn } from "./lib/utils";
+import { EvidencePanel, sourceLabel } from "./Evidence";
 import { Flags } from "./Flags";
-import { Source } from "./Source";
+import { cn } from "./lib/utils";
 
 type Exchange = {
   question: string;
@@ -20,12 +20,17 @@ type Exchange = {
   error?: string;
 };
 
+/** One Citation of one Exchange. */
+type Chosen = { exchange: number; marker: number };
+
 export function Chat({
   conversationId,
+  suggestions = [],
   onAnswered,
   onGone,
 }: {
   conversationId?: string;
+  suggestions?: string[];
   onAnswered: (conversationId: string) => void;
   onGone: () => void; // the Conversation no longer exists
 }) {
@@ -34,8 +39,16 @@ export function Chat({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(conversationId !== undefined);
   const [loadError, setLoadError] = useState("");
+  // undefined: nothing chosen yet, so the newest source is previewed. null: closed.
+  const [chosen, setChosen] = useState<Chosen | null>();
   // The Conversation shown at first; later changes come from Answers given here.
   const [opened] = useState(conversationId);
+  const feed = useRef<HTMLDivElement>(null);
+  const following = useRef(true); // until the analyst scrolls up to read
+
+  useEffect(() => {
+    if (following.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [exchanges]);
 
   useEffect(() => {
     if (!opened) return;
@@ -57,12 +70,11 @@ export function Chat({
     );
   }, [opened]);
 
-  async function ask(submit: FormEvent) {
-    submit.preventDefault();
-    const asked = question.trim();
+  async function ask(asked: string) {
     if (!asked || busy || loading) return;
-    setQuestion("");
     setBusy(true);
+    setChosen(undefined);
+    following.current = true;
     const index = exchanges.length;
     const update = (change: (e: Exchange) => Partial<Exchange>) =>
       setExchanges((all) => all.map((e, i) => (i === index ? { ...e, ...change(e) } : e)));
@@ -92,108 +104,220 @@ export function Chat({
     setBusy(false);
   }
 
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || loading) return;
+    setQuestion("");
+    void ask(question.trim());
+  }
+
+  const newest = exchanges.findLastIndex((e) => e.citations.length > 0);
+  const preview = newest < 0 ? undefined : exchanges[newest].citations[0];
+  const shown =
+    chosen === undefined
+      ? preview
+      : exchanges[chosen?.exchange ?? -1]?.citations.find((c) => c.marker === chosen?.marker);
+
+  function cite(exchange: number, marker: number) {
+    const same = chosen?.exchange === exchange && chosen.marker === marker;
+    setChosen(same ? null : { exchange, marker });
+  }
+
   return (
-    <section
-      aria-label="Conversation"
-      className="flex min-h-[60dvh] min-w-0 flex-col gap-4 md:min-h-[calc(100dvh-6.5rem)]"
-    >
-      {loadError && (
-        <p role="alert" className="text-sm text-destructive">
-          {loadError}
-        </p>
-      )}
-      {loading && !loadError && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {!loading && exchanges.length === 0 && (
-        <div className="m-auto max-w-sm text-center">
-          <h2 className="font-semibold">Ask about your Filings</h2>
-          <p className="text-sm text-muted-foreground">
-            Every claim is cited, so you can check it against its source.
-          </p>
+    <>
+      <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-col">
+        <div
+          ref={feed}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 md:px-7 md:py-6"
+          onScroll={({ currentTarget: at }) => {
+            following.current = at.scrollHeight - at.scrollTop - at.clientHeight < 60;
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-7">
+            {loadError && (
+              <p role="alert" className="text-sm text-destructive">
+                {loadError}
+              </p>
+            )}
+            {loading && !loadError && <p className="text-sm text-muted-foreground">Loading…</p>}
+            {!loading && exchanges.length === 0 && (
+              <div className="my-auto flex flex-col gap-2">
+                <h2 className="text-2xl font-semibold tracking-tight">Ask about your Filings</h2>
+                <p className="mb-3 text-muted-foreground">
+                  Claims are cited, so you can check each one against its source.
+                </p>
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    className="cursor-pointer rounded-xl border border-border bg-card px-4 py-3 text-left text-sm outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => void ask(suggestion)}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
+            {exchanges.map((exchange, i) => (
+              <Answer
+                key={i}
+                exchange={exchange}
+                open={chosen?.exchange === i ? chosen.marker : undefined}
+                onCite={(marker) => cite(i, marker)}
+                onRetry={
+                  !busy && i === exchanges.length - 1
+                    ? () => void ask(exchange.question)
+                    : undefined
+                }
+              />
+            ))}
+          </div>
         </div>
-      )}
-      {exchanges.map((exchange, i) => (
-        <Answer key={i} exchange={exchange} />
-      ))}
-      <form onSubmit={ask} className="sticky bottom-0 mt-auto flex gap-2 bg-background py-3">
-        <Input
-          aria-label="Question"
-          placeholder="Ask about your Filings"
-          maxLength={2000}
-          value={question}
-          onChange={(change) => setQuestion(change.target.value)}
-          className="h-11"
-        />
-        <Button className="h-11" disabled={busy || loading}>
-          <SendHorizontal aria-hidden /> Ask
-        </Button>
-      </form>
-    </section>
+        <form
+          onSubmit={submit}
+          className="mx-auto mb-3 flex w-[calc(100%-2rem)] max-w-3xl gap-2 rounded-2xl border border-border bg-card p-1.5 shadow-lg shadow-slate-900/5 focus-within:border-primary"
+        >
+          <Input
+            aria-label="Question"
+            placeholder="Ask about your Filings"
+            maxLength={2000}
+            value={question}
+            onChange={(change) => setQuestion(change.target.value)}
+            className="h-11 border-0 focus-visible:ring-0"
+          />
+          <Button className="h-11 rounded-xl px-5" disabled={busy || loading}>
+            <ArrowUp aria-hidden /> Ask
+          </Button>
+        </form>
+      </section>
+      <EvidencePanel
+        citation={shown}
+        pinned={chosen !== undefined}
+        onClose={() => setChosen(null)}
+      />
+    </>
   );
 }
 
-function Answer({ exchange }: { exchange: Exchange }) {
-  const [open, setOpen] = useState<number>();
-  const shown = exchange.citations.find((c) => c.marker === open);
+function Answer({
+  exchange,
+  open,
+  onCite,
+  onRetry,
+}: {
+  exchange: Exchange;
+  open?: number;
+  onCite: (marker: number) => void;
+  onRetry?: () => void;
+}) {
+  const { steps, finished, error, answer, citations, checks } = exchange;
+  const working = !finished && !error;
+  const limited = error !== undefined && /rate.?limit/i.test(error);
 
   return (
-    <article className="flex flex-col gap-2">
-      <h3 className="max-w-[85%] self-end rounded-xl bg-primary px-4 py-2 text-sm break-words text-primary-foreground">
+    <article className="flex flex-col gap-3">
+      <h3 className="text-lg leading-snug font-semibold tracking-tight break-words md:text-xl">
         {exchange.question}
       </h3>
-      {/* On wide screens the Evidence opened from a Citation sits beside the Answer. */}
-      <Card
-        className={cn(
-          "flex flex-col gap-3",
-          shown && "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start",
-        )}
-      >
-        <div className="flex min-w-0 flex-col gap-3">
-          {exchange.steps.length > 0 && (
-            <details
-              role="group"
-              aria-label="Steps"
-              open={!exchange.finished}
-              className="text-sm text-muted-foreground"
-            >
-              <summary className="cursor-pointer font-medium">Steps</summary>
-              <ol className="mt-1 list-decimal pl-5">
-                {exchange.steps.map((step, i) => (
-                  <li key={i}>
-                    {step}
-                    {!exchange.finished &&
-                      !exchange.error &&
-                      i === exchange.steps.length - 1 &&
-                      "…"}
-                  </li>
-                ))}
-              </ol>
-            </details>
-          )}
+      {steps.length > 0 && <Steps steps={steps} working={working} finished={finished} />}
+      {(answer || checks) && (
+        <Card className="flex min-w-0 flex-col gap-4 md:p-5">
           <AnswerText
-            text={exchange.answer}
-            markers={exchange.citations.map((c) => c.marker)}
+            text={answer}
+            markers={citations.map((c) => c.marker)}
+            figures={checks?.figures}
             open={open}
-            onCite={(marker) => setOpen(open === marker ? undefined : marker)}
+            onCite={onCite}
           />
-          {exchange.checks && <Flags {...exchange.checks} />}
-          {exchange.error && (
-            <p role="alert" className="text-sm text-destructive">
-              {exchange.error}
-            </p>
+          {checks && <Flags {...checks} />}
+          {citations.length > 0 && (
+            <ul aria-label="Sources" className="flex flex-wrap gap-2 border-t border-border pt-3">
+              {citations.map((citation) => (
+                <li key={citation.marker} className="max-w-full">
+                  <button
+                    aria-label={`Show source ${citation.marker}`}
+                    className={cn(
+                      "flex max-w-full cursor-pointer gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
+                      open === citation.marker && "border-primary bg-accent",
+                    )}
+                    onClick={() => onCite(citation.marker)}
+                  >
+                    <b className="text-primary">{citation.marker}</b>
+                    <span className="truncate">{sourceLabel(citation)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
-        {shown && (
-          <aside
-            aria-label={`Evidence ${shown.marker}`}
-            className="flex flex-col gap-2 rounded-md border-l-4 border-primary bg-muted p-3 text-sm"
+        </Card>
+      )}
+      {error &&
+        (limited ? (
+          <div
+            role="alert"
+            className="flex gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm"
           >
-            <blockquote className="max-h-60 overflow-y-auto break-words whitespace-pre-wrap">
-              {shown.evidence.text}
-            </blockquote>
-            <Source evidence={shown.evidence} />
-          </aside>
-        )}
-      </Card>
+            <Hourglass aria-hidden className="size-5 shrink-0 text-warning" />
+            <div className="flex flex-col items-start gap-2">
+              <p className="font-semibold">Free model limit reached</p>
+              <p>{error}</p>
+              {onRetry && (
+                <Button variant="outline" size="sm" onClick={onRetry}>
+                  Try again
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ))}
     </article>
+  );
+}
+
+/** What the agent is doing, shown as it happens and folded away once the Answer is done. */
+function Steps({
+  steps,
+  working,
+  finished,
+}: {
+  steps: string[];
+  working: boolean;
+  finished: boolean;
+}) {
+  const count = `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
+  return (
+    <details role="group" aria-label="Steps" open={!finished} className="text-sm">
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
+        {working ? (
+          <LoaderCircle aria-hidden className="size-4 animate-spin text-primary" />
+        ) : (
+          finished && <Check aria-hidden className="size-4 text-success" />
+        )}
+        {working ? "Researching" : finished ? `Researched in ${count}` : `Stopped after ${count}`}
+        <span aria-hidden className="text-muted-foreground">
+          ▾
+        </span>
+      </summary>
+      <ol className="mt-2 ml-2 border-l-2 border-border">
+        {steps.map((step, i) => {
+          const current = working && i === steps.length - 1;
+          return (
+            <li
+              key={i}
+              aria-current={current ? "step" : undefined}
+              className={cn(
+                "relative py-1 pl-4 text-muted-foreground before:absolute before:top-2.5 before:-left-1.5 before:size-2.5 before:rounded-full before:bg-success",
+                current &&
+                  "font-semibold text-primary before:animate-pulse before:bg-primary before:ring-4 before:ring-accent",
+              )}
+            >
+              {step}
+            </li>
+          );
+        })}
+      </ol>
+    </details>
   );
 }

@@ -1,4 +1,4 @@
-import { PanelLeft } from "lucide-react";
+import { PanelLeft, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ConversationSummary, deleteConversation, listConversations } from "./api";
@@ -7,6 +7,7 @@ import { Button } from "./components/ui/button";
 import { Filings } from "./Filings";
 import { History } from "./History";
 import { cn } from "./lib/utils";
+import { suggestionsFor } from "./suggestions";
 
 /** The Conversation on screen, if saved yet. A new `view` starts the screen afresh. */
 type Open = { view: number; id?: string };
@@ -16,6 +17,7 @@ export function Workspace({ pollMs }: { pollMs: number }) {
   const [open, setOpen] = useState<Open>({ view: 0 });
   const [error, setError] = useState("");
   const [sidebar, setSidebar] = useState(false); // only small screens can close it
+  const [ready, setReady] = useState<string[]>([]); // names of the Filings that can be asked about
   const views = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -66,17 +68,39 @@ export function Workspace({ pollMs }: { pollMs: number }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-4 md:grid md:grid-cols-[18rem_minmax(0,1fr)] md:items-start">
+    <div className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[17rem_minmax(0,1fr)] md:grid-rows-1 lg:grid-cols-[17rem_minmax(0,1fr)_minmax(20rem,26rem)]">
       <Button
         variant="outline"
-        className="md:hidden"
+        size="sm"
+        className="m-2 justify-self-start md:hidden"
         aria-expanded={sidebar}
         aria-controls="sidebar"
         onClick={() => setSidebar(!sidebar)}
       >
         <PanelLeft aria-hidden /> Conversations and Filings
       </Button>
-      <div id="sidebar" className={cn("flex-col gap-4 md:flex", sidebar ? "flex" : "hidden")}>
+      {sidebar && (
+        <div
+          aria-hidden
+          className="fixed inset-0 z-20 bg-slate-900/40 md:hidden"
+          onClick={() => setSidebar(false)}
+        />
+      )}
+      <div
+        id="sidebar"
+        className={cn(
+          "min-h-0 flex-col gap-4 overflow-y-auto border-r border-border bg-sidebar p-3 md:static md:flex md:w-auto md:shadow-none",
+          sidebar ? "fixed inset-y-0 left-0 z-30 flex w-[86%] max-w-80 shadow-2xl" : "hidden",
+        )}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-end md:hidden"
+          onClick={() => setSidebar(false)}
+        >
+          <X aria-hidden /> Close
+        </Button>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -89,11 +113,12 @@ export function Workspace({ pollMs }: { pollMs: number }) {
           onOpen={show}
           onDelete={remove}
         />
-        <Filings pollMs={pollMs} />
+        <Filings pollMs={pollMs} onReady={setReady} />
       </div>
       <Chat
         key={open.view}
         conversationId={open.id}
+        suggestions={suggestionsFor(ready)}
         onAnswered={(id) => answered(open.view, id)}
         onGone={() => gone(open.view)}
       />

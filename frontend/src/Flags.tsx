@@ -1,4 +1,7 @@
+import { TriangleAlert } from "lucide-react";
+
 import type { Checks } from "./api";
+import { Badge } from "./components/ui/badge";
 
 const SKIPPED: Record<string, string> = {
   routing: "Only your Filings were searched: the router was unavailable.",
@@ -12,7 +15,13 @@ const SKIPPED: Record<string, string> = {
   rewrite: "The answer could not be rewritten to fix the problems below.",
 };
 
-/** What the analyst should not take on trust. */
+const TALLY = [
+  ["verified", "success", "verified"],
+  ["unverified", "warning", "unverified"],
+  ["web", "web", "from the web"],
+] as const;
+
+/** How the Number check went, and what the analyst should not take on trust. */
 export function Flags({ figures, unsupported, uncited, skipped }: Checks) {
   const flags = [
     ...figures.filter((f) => f.status === "unverified").map((f) => `Unverified figure: ${f.text}`),
@@ -23,15 +32,33 @@ export function Flags({ figures, unsupported, uncited, skipped }: Checks) {
     ...(uncited ? ["The answer cites no evidence."] : []),
     ...skipped.flatMap((name) => SKIPPED[name] ?? []),
   ];
-  if (!flags.length) return null;
+  if (!flags.length && !figures.length) return null;
   return (
-    <ul
-      className="list-disc rounded-md border-l-4 border-warning bg-muted py-2 pr-3 pl-7 text-sm"
-      aria-label="Checks"
-    >
-      {flags.map((flag, i) => (
-        <li key={i}>{flag}</li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-2">
+      {figures.length > 0 && (
+        <p className="flex flex-wrap gap-2">
+          {TALLY.map(([status, tone, label]) => {
+            const count = figures.filter((f) => f.status === status).length;
+            return (
+              count > 0 && (
+                <Badge key={status} variant={tone}>
+                  {count} {count === 1 ? "figure" : "figures"} {label}
+                </Badge>
+              )
+            );
+          })}
+        </p>
+      )}
+      {flags.length > 0 && (
+        <div className="flex gap-2 rounded-lg bg-warning/10 px-3 py-2.5 text-sm">
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <ul className="flex min-w-0 flex-col gap-1 break-words" aria-label="Checks">
+            {flags.map((flag, i) => (
+              <li key={i}>{flag}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
