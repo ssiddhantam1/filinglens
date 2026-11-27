@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-from openinference.semconv.trace import SpanAttributes
+from opentelemetry.trace import Span
 
 from app import tracing
 from app.evidence import Evidence, Figure, QueryLocation
@@ -91,16 +91,20 @@ class TableQuery:
 
     def ask(self, question: str) -> list[Evidence]:
         """One piece of Evidence per result row, or none if nothing matched."""
-        asked = {SpanAttributes.INPUT_VALUE: question}
-        with tracing.step("table query", "TOOL", asked) as span:
-            found = self._ask(question)
+        with tracing.step("table query", "TOOL") as span:
+            attempts: list[dict[str, Any]] = []
+            found: list[Evidence] = []
+            try:
+                found = self._ask(question, span, attempts)
+            finally:
+                rows = [item.text for item in found]
+                tracing.note(span, made={"attempts": attempts, "rows": rows})
             span.set_attribute(tracing.EVIDENCE_COUNT, len(found))
             if found and isinstance(found[0].location, QueryLocation):
-                span.set_attribute(SpanAttributes.OUTPUT_VALUE, found[0].location.query)
                 span.set_attribute(tracing.DETAIL, found[0].location.query[:2000])
             return found
 
-    def _ask(self, question: str) -> list[Evidence]:
+    def _ask(self, question: str, span: Span, attempts: list[dict[str, Any]]) -> list[Evidence]:
         with duckdb.connect(
             str(self._database),
             read_only=True,
@@ -116,11 +120,15 @@ class TableQuery:
             [first, last] = connection.execute(
                 f"SELECT min(filed), max(filed) FROM {TABLE}"
             ).fetchone() or (None, None)
+            companies = _companies(connection, question)
+            tracing.note(
+                span, given={"question": question, "companies that may be meant": companies}
+            )
             system = (
                 PROMPT.replace("{limit}", str(self._row_limit))
                 .replace("{first}", str(first))
                 .replace("{last}", str(last))
-                .replace("{companies}", "; ".join(_companies(connection, question)) or "unknown")
+                .replace("{companies}", "; ".join(companies) or "unknown")
             )
             messages: list[ChatMessage] = [
                 {"role": "system", "content": system},
@@ -129,9 +137,14 @@ class TableQuery:
             for _ in range(2):
                 reply = "".join(self._chat.stream(messages))
                 failed = True
+                attempt: dict[str, Any] = {"sql": _sql_in(reply)}
+                attempts.append(attempt)
                 try:
-                    sql = safe_sql(_sql_in(reply), TABLE)
+                    sql = safe_sql(attempt["sql"], TABLE)
+                    attempt["parse check"] = "passed"
+                    attempt["sql run"] = sql
                     columns, rows = self._run(connection, sql)
+                    attempt["rows"] = len(rows)
                     if rows:
                         return [
                             _evidence(columns, row, sql, number)
@@ -140,8 +153,10 @@ class TableQuery:
                     problem, failed = "The query returned no rows.", False
                 except UnsafeQuery as error:
                     problem = str(error)
+                    attempt["parse check"] = "refused"
                 except duckdb.Error as error:
                     problem = str(error)[:400]
+                attempt["problem"] = problem
                 log.warning("Table query attempt failed: %s", problem)
                 messages = [
                     *messages[:2],

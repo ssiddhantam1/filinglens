@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -49,16 +50,20 @@ class OpenAICompatibleChat:
 
     def _stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         span = tracing.start(f"chat {self._model}", "LLM", self._described(messages))
-        said: list[str] = []
+        given = {"model": self._model, "max_tokens": self._max_tokens, "messages": list(messages)}
+        if self._reasoning_effort:
+            given["reasoning_effort"] = self._reasoning_effort
+        tracing.note(span, given=given)
+        reply = _Reply()
         try:
-            for piece in self._request(messages, span):
-                said.append(piece)
+            for piece in self._request(messages, span, reply):
+                reply.said.append(piece)
                 yield piece
         except Exception as error:
             tracing.failed(span, error)
             raise
         finally:
-            span.set_attribute(SpanAttributes.OUTPUT_VALUE, "".join(said))
+            tracing.note(span, made=reply.made())
             span.end()
 
     def _described(self, messages: Sequence[ChatMessage]) -> dict[str, Any]:
@@ -69,7 +74,8 @@ class OpenAICompatibleChat:
         for number, message in enumerate(messages):
             prefix = f"{SpanAttributes.LLM_INPUT_MESSAGES}.{number}."
             described[prefix + MessageAttributes.MESSAGE_ROLE] = message["role"]
-            described[prefix + MessageAttributes.MESSAGE_CONTENT] = message["content"]
+            content = tracing.redacted(message["content"])
+            described[prefix + MessageAttributes.MESSAGE_CONTENT] = content
         return described
 
     def _used(self, event: dict[str, Any], span: Span) -> None:
@@ -85,7 +91,9 @@ class OpenAICompatibleChat:
         if self._on_usage:
             self._on_usage(self._model, prompt, completion)
 
-    def _request(self, messages: Sequence[ChatMessage], span: Span) -> Iterator[str]:
+    def _request(
+        self, messages: Sequence[ChatMessage], span: Span, reply: "_Reply"
+    ) -> Iterator[str]:
         if not self._api_key:
             raise ProviderError(f"No {self._name} API key is set in .env.")
         body: dict[str, Any] = {
@@ -124,6 +132,7 @@ class OpenAICompatibleChat:
                         raise ProviderError(f"{self._name} failed while replying.")
                     self._used(event, span)
                     for choice in event.get("choices", []):
+                        reply.heard(choice)
                         if piece := choice.get("delta", {}).get("content"):
                             said = True
                             yield piece
@@ -133,6 +142,29 @@ class OpenAICompatibleChat:
                 raise ProviderError(f"{self._name} stopped before finishing.")
         except (httpx.HTTPError, json.JSONDecodeError) as error:
             raise ProviderError(f"{self._name} could not be reached.") from error
+
+
+@dataclass
+class _Reply:
+    """What a model sent back, for the trace."""
+
+    said: list[str] = field(default_factory=list)
+    reasoning: list[str] = field(default_factory=list)
+    finish_reason: str | None = None
+
+    def heard(self, choice: dict[str, Any]) -> None:
+        # Groq's reasoning models send their thinking beside the reply.
+        if thought := choice.get("delta", {}).get("reasoning"):
+            self.reasoning.append(str(thought))
+        self.finish_reason = choice.get("finish_reason") or self.finish_reason
+
+    def made(self) -> dict[str, str]:
+        made = {"reply": "".join(self.said)}
+        if self.reasoning:
+            made["reasoning"] = "".join(self.reasoning)
+        if self.finish_reason:
+            made["finish_reason"] = self.finish_reason
+        return made
 
 
 class _RateLimited(ProviderError):

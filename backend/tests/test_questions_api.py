@@ -171,7 +171,8 @@ def test_a_model_failure_is_reported_and_no_answer_is_saved(settings):
 
     events = ask(client_with_filing(settings, chat=chat))
 
-    assert events[-1] == ("error", {"message": "Groq stopped before finishing."})
+    name, data = events[-1]
+    assert (name, data["message"]) == ("error", "Groq stopped before finishing.")
     assert "done" not in [name for name, _ in events]
 
 

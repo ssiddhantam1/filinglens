@@ -18,7 +18,7 @@ export function Workspace({
   onChunks,
 }: {
   pollMs: number;
-  onTrace: (answerId: string) => void;
+  onTrace: (traceId: string) => void;
   onChunks: (filingId: string) => void;
 }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>();

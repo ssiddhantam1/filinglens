@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.answering.citations import resolve_citations
-from app.db.models import Conversation, EvidenceRecord, Message
+from app.db.models import Conversation, EvidenceRecord, Message, Trace
 
 TITLE_LENGTH = 80
 
@@ -33,6 +33,7 @@ class SavedAnswer:
     unsupported: list[str]
     uncited: bool
     skipped: list[str]
+    trace_id: str | None = None  # of the run that made it, while that is kept
 
 
 @dataclass(frozen=True)
@@ -102,10 +103,16 @@ class Conversations:
                 .order_by(EvidenceRecord.marker)
             ):
                 evidence[record.message_id].append(record)
+            traced: dict[uuid.UUID | None, str] = {
+                answer_id: trace_id
+                for answer_id, trace_id in session.execute(
+                    select(Trace.answer_id, Trace.id).where(Trace.answer_id.in_(evidence))
+                )
+            }
             return Transcript(
                 conversation.id,
                 conversation.title,
-                [_saved(answer, evidence[answer.id]) for answer in answers],
+                [_saved(a, evidence[a.id], traced.get(a.id)) for a in answers],
             )
 
     def delete(self, user_id: uuid.UUID, conversation_id: uuid.UUID) -> bool:
@@ -118,7 +125,7 @@ class Conversations:
         return deleted is not None
 
 
-def _saved(answer: Message, evidence: list[EvidenceRecord]) -> SavedAnswer:
+def _saved(answer: Message, evidence: list[EvidenceRecord], trace_id: str | None) -> SavedAnswer:
     assert answer.question is not None  # every Answer is saved with its Question
     cited = set(resolve_citations(answer.content, len(evidence))[1])
     checks = answer.checks or {}  # none were run on the earliest Answers
@@ -143,4 +150,5 @@ def _saved(answer: Message, evidence: list[EvidenceRecord]) -> SavedAnswer:
         unsupported=checks.get("unsupported", []),
         uncited=checks.get("uncited", False),
         skipped=checks.get("skipped", []),
+        trace_id=trace_id,
     )

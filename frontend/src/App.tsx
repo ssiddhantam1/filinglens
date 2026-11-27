@@ -12,7 +12,7 @@ import { Workspace } from "./Workspace";
 
 type Screen =
   | { name: "research" }
-  | { name: "traces"; answerId?: string } // opened at one Answer's, if named
+  | { name: "traces"; traceId?: string } // opened at one run's, if named
   | { name: "chunks"; filingId?: string };
 
 const SCREENS = [
@@ -102,12 +102,12 @@ export function App({ pollMs = 1500 }: { pollMs?: number }) {
             <Workspace
               key={account.id}
               pollMs={pollMs}
-              onTrace={(answerId) => setScreen({ name: "traces", answerId })}
+              onTrace={(traceId) => setScreen({ name: "traces", traceId })}
               onChunks={(filingId) => setScreen({ name: "chunks", filingId })}
             />
           </div>
         )}
-        {account && screen.name === "traces" && <Traces answerId={screen.answerId} />}
+        {account && screen.name === "traces" && <Traces traceId={screen.traceId} />}
         {account && screen.name === "chunks" && <Chunks filingId={screen.filingId} />}
       </main>
     </div>

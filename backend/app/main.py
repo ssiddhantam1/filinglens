@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import tracing
@@ -10,6 +11,7 @@ from app.accounts.accounts import Accounts
 from app.accounts.sessions import SessionTokens
 from app.answering.answer import Answering
 from app.answering.conversations import Conversations
+from app.answering.traces import Traces
 from app.api import auth, conversations, filings, health, questions, traces
 from app.core.config import Settings
 from app.db.session import make_session_factory
@@ -27,6 +29,7 @@ log = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         fail_interrupted_jobs(app.state.sessions)
+        app.state.traces.prune()
     except SQLAlchemyError:
         log.exception("Could not check for interrupted Ingestion jobs")
     yield
@@ -40,6 +43,9 @@ def create_app(
     settings = settings or Settings()
     app = FastAPI(title="FilingLens", lifespan=lifespan)
     app.state.settings = settings
+    tracing.hide(
+        [value.get_secret_value() for _, value in settings if isinstance(value, SecretStr)]
+    )
     tracing.setup(
         settings.data_dir / "traces" / "trace.jsonl" if settings.trace_log else None,
         settings.tracing_endpoint,
@@ -61,7 +67,10 @@ def create_app(
         min_dense_score=settings.min_dense_score,
         min_rerank_score=settings.min_rerank_score,
     )
-    app.state.answering = Answering(app.state.sessions, app.state.retrieval, providers, settings)
+    app.state.traces = Traces(app.state.sessions, settings.trace_retention_days)
+    app.state.answering = Answering(
+        app.state.sessions, app.state.retrieval, providers, settings, app.state.traces
+    )
     app.state.conversations = Conversations(app.state.sessions)
     app.include_router(health.router)
     app.include_router(auth.router)

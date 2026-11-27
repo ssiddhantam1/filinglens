@@ -78,7 +78,7 @@ _Avoid_: Quota
 Comparing each figure in an Answer with the value in its cited Evidence, allowing for units and rounding. A figure ends up verified, calculated (the difference or percentage of verified figures), from the web, or unverified.
 
 **Trace**:
-The record of how one Answer was made: each step in order, with its time, model calls, Evidence found and any error.
+The record of one run of a Question: each step in order, with what it was given and made, its time, model calls and any error.
 _Avoid_: Log
 
 **Verification**:

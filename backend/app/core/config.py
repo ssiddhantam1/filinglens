@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     # An endpoint, such as http://localhost:6006/v1/traces for Phoenix, also sends each step
     # there with what it read and wrote.
     trace_log: bool = True
+    trace_retention_days: int = 30  # then a Question's saved steps are removed
     tracing_endpoint: str = ""
     tracing_project: str = "filinglens"
 

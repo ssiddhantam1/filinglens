@@ -56,8 +56,16 @@ class CloudflareAI:
 
     def _run(self, model: str, body: dict[str, Any], characters: int) -> dict[str, Any]:
         name, kind = ("rerank", "RERANKER") if model == RERANK_MODEL else ("embed", "EMBEDDING")
-        with tracing.step(name, kind, {SpanAttributes.LLM_MODEL_NAME: model}):
-            return self._call(model, body, characters)
+        with tracing.step(name, kind, {SpanAttributes.LLM_MODEL_NAME: model}) as span:
+            tracing.note(span, given={"model": model, **body})
+            result = self._call(model, body, characters)
+            if model == EMBED_MODEL:  # the numbers themselves say nothing to a reader
+                vectors = result["data"]
+                size = len(vectors[0]) if vectors else 0
+                tracing.note(span, made={"vectors": len(vectors), "dimensions": size})
+            else:
+                tracing.note(span, made={"scores": result["response"]})
+            return result
 
     def _call(self, model: str, body: dict[str, Any], characters: int) -> dict[str, Any]:
         if not (self._account_id and self._api_token):

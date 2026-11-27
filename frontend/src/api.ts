@@ -46,11 +46,12 @@ export type AnswerEvent =
   | ({
       type: "done";
       answer_id: string;
+      trace_id: string | null;
       conversation_id: string;
       content: string;
       citations: Citation[];
     } & Checks)
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; trace_id?: string };
 
 export type Account = { id: string; email: string };
 
@@ -126,6 +127,7 @@ export type ConversationSummary = { id: string; title: string };
 
 export type SavedAnswer = {
   id: string;
+  trace_id: string | null; // while the run's steps are kept
   question: string;
   content: string;
   citations: Citation[];
@@ -175,7 +177,9 @@ export async function askQuestion(
 }
 
 export type TraceSummary = {
-  answer_id: string;
+  trace_id: string;
+  answer_id: string | null; // null when the Question was not answered
+  error: string | null;
   question: string;
   asked_at: string;
   ms: number;
@@ -195,15 +199,22 @@ export type TraceStep = {
   completion_tokens: number | null;
   evidence: number | null;
   detail: string | null;
+  input: unknown;
+  output: unknown;
   error: string | null;
 };
 
-export type Trace = { answer_id: string; question: string; steps: TraceStep[] };
+export type Trace = {
+  trace_id: string;
+  question: string;
+  error: string | null;
+  steps: TraceStep[];
+};
 
 export async function listTraces(): Promise<TraceSummary[]> {
   return (await checked(await fetch("/api/traces"))).json();
 }
 
-export async function readTrace(answerId: string): Promise<Trace> {
-  return (await checked(await fetch(`/api/traces/${answerId}`))).json();
+export async function readTrace(traceId: string): Promise<Trace> {
+  return (await checked(await fetch(`/api/traces/${traceId}`))).json();
 }

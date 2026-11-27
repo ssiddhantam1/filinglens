@@ -1,17 +1,20 @@
 """Traces each step of an Answer: its time, model calls, tokens and errors.
 
-Spans stay on this computer. The steps of each Answer are always handed back to be saved with
-it, for the app's Traces screen. A small log in the data folder, one JSON line per step with
-no Question or Answer text, is on unless switched off. Arize Phoenix, which also holds what
-each step read and wrote, receives them only when an endpoint is set.
+Spans stay on this computer. The steps of each Question, with what each was given and what it
+made, are always handed back to be saved, for the app's Traces screen. A small log in the data
+folder, one JSON line per step with no Question or Answer text, is on unless switched off.
+Arize Phoenix, which also holds what each step read and wrote, receives them only when an
+endpoint is set.
 """
 
 import json
 import logging
+import re
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +35,12 @@ from opentelemetry.sdk.trace.export import (
 from opentelemetry.trace import Span, Status, StatusCode
 
 LOG_BYTES = 10_000_000  # then the log starts again, keeping one older file
+FIELD_BYTES = 20_000  # the most kept of one step's input, or of its output
+# What a step was given and made. Our own names, which the graph's instrumentation leaves alone.
+GIVEN, MADE = "filinglens.input", "filinglens.output"
+# Strings that look like a Provider key or a bearer token, whatever they came from.
+_KEY = re.compile(r"(?:gsk_|sk-or-|sk-|AIza)[A-Za-z0-9_\-]{16,}|Bearer\s+[A-Za-z0-9._\-]{16,}")
+_secrets: set[str] = set()
 OPEN_TRACES = 100
 # The agent's own steps. The graph traces its internal plumbing too, which only Phoenix gets.
 STEPS = frozenset("answer route search grade search_again table web write check direct".split())
@@ -73,18 +82,90 @@ class _Collector(SpanProcessor):
                     del self._open[next(iter(self._open))]
 
     @contextmanager
-    def collecting(self, answer_id: str) -> Iterator[Callable[[], list[dict[str, Any]]]]:
+    def collecting(self, answer_id: str) -> Iterator[Callable[[], "Collected"]]:
         with self._lock:
             self._wanted[answer_id] = []
         try:
-            yield lambda: _steps(self._wanted[answer_id])
+            yield lambda: _collected(self._wanted[answer_id])
         finally:
             with self._lock:
                 self._wanted.pop(answer_id, None)
 
 
+@dataclass(frozen=True)
+class Collected:
+    trace_id: str  # "" when nothing was traced
+    steps: list[dict[str, Any]]
+
+
+def _collected(spans: Sequence[ReadableSpan]) -> Collected:
+    if not spans:
+        return Collected("", [])
+    context = spans[-1].get_span_context()
+    assert context
+    return Collected(format(context.trace_id, "032x"), _steps(spans))
+
+
 _collector = _Collector()
 collecting = _collector.collecting
+
+
+def hide(secrets: Sequence[str]) -> None:
+    """Values never to be kept in a trace, such as this app's own keys."""
+    _secrets.update(secret for secret in secrets if len(secret) >= 8)
+
+
+def current() -> Span:
+    """The graph's step now running, to note things on."""
+    return get_current_span() or trace.INVALID_SPAN
+
+
+def note(span: Span, given: object = None, made: object = None) -> None:
+    """Keeps what a step was given or made, cut to size and without keys."""
+    if not span.is_recording():
+        return
+    for value, own, shared, mime in (
+        (given, GIVEN, SpanAttributes.INPUT_VALUE, SpanAttributes.INPUT_MIME_TYPE),
+        (made, MADE, SpanAttributes.OUTPUT_VALUE, SpanAttributes.OUTPUT_MIME_TYPE),
+    ):
+        if value is not None:
+            written = as_json(value)
+            span.set_attribute(own, written)
+            span.set_attribute(shared, written)  # where Phoenix looks
+            span.set_attribute(mime, "application/json")
+
+
+def redacted(text: str) -> str:
+    for secret in _secrets:
+        text = text.replace(secret, "[removed]")
+    return _KEY.sub("[removed]", text)
+
+
+def as_json(value: object) -> str:
+    """The value as JSON of a bounded size, shortening long strings and lists first."""
+    for longest, most in ((None, 200), (4000, 100), (1000, 60), (300, 40), (100, 20)):
+        shortened = _shortened(value, longest, most)
+        written = json.dumps(shortened, ensure_ascii=False, default=str)
+        if len(written.encode()) <= FIELD_BYTES:
+            return written
+    return json.dumps({"cut to fit": written[: FIELD_BYTES // 4]}, ensure_ascii=False)
+
+
+def _shortened(value: object, longest: int | None, most: int) -> object:
+    if isinstance(value, str):
+        text = redacted(value).replace("\x00", "")  # which Postgres cannot keep
+        longest = longest or FIELD_BYTES - 1000
+        if len(text) <= longest:
+            return text
+        return f"{text[:longest]}… (cut from {len(text):,} characters)"
+    if isinstance(value, Mapping):
+        return {str(k): _shortened(v, longest, most) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        kept = [_shortened(item, longest, most) for item in value[:most]]
+        return kept + ([f"… {len(value) - most} more"] if len(value) > most else [])
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return _shortened(str(value), longest, most)
 
 
 def setup(log_path: Path | None, endpoint: str = "", project: str = "filinglens") -> None:
@@ -127,7 +208,7 @@ def start(name: str, kind: str, attributes: Mapping[str, Any] | None = None) -> 
 
 
 def failed(span: Span, error: Exception) -> None:
-    span.set_status(Status(StatusCode.ERROR, str(error)[:500]))
+    span.set_status(Status(StatusCode.ERROR, redacted(str(error))[:500]))
 
 
 @contextmanager
@@ -182,10 +263,16 @@ def _steps(spans: Sequence[ReadableSpan]) -> list[dict[str, Any]]:
                 "completion_tokens": line["completion_tokens"],
                 "evidence": attributes.get(EVIDENCE_COUNT),
                 "detail": attributes.get(DETAIL),
-                "error": line["error"],
+                "input": _read(attributes.get(GIVEN)),
+                "output": _read(attributes.get(MADE)),
+                "error": redacted(line["error"]) if line["error"] else None,
             }
         )
     return steps
+
+
+def _read(written: object) -> Any:
+    return json.loads(written) if isinstance(written, str) else None
 
 
 def _is_step(span: ReadableSpan) -> bool:

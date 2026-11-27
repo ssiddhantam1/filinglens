@@ -19,3 +19,4 @@ Open:
 - Phoenix runs without a login, the owner's choice on 2026-11-27. The README says how to turn it on; those steps have not been tried.
 - Response caching is being designed separately.
 - At the merge with `dev`: migration 0008 may need renumbering.
+- Detailed traces (inputs and outputs per step, failed runs, retention) added 2026-11-27 at the owner's request. Migration 0009 may also need renumbering at the merge.

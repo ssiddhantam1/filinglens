@@ -19,7 +19,7 @@ type Exchange = {
   checks?: Checks;
   finished: boolean;
   error?: string;
-  answerId?: string; // once saved
+  traceId?: string | null; // of the run, answered or not
 };
 
 /** One Citation of one Exchange. */
@@ -36,7 +36,7 @@ export function Chat({
   suggestions?: string[];
   onAnswered: (conversationId: string) => void;
   onGone: () => void; // the Conversation no longer exists
-  onTrace: (answerId: string) => void;
+  onTrace: (traceId: string) => void;
 }) {
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [question, setQuestion] = useState("");
@@ -59,8 +59,8 @@ export function Chat({
     readConversation(opened).then(
       (answers) => {
         setExchanges(
-          answers.map(({ id, question, content, citations, ...checks }) => ({
-            answerId: id,
+          answers.map(({ id, trace_id, question, content, citations, ...checks }) => ({
+            traceId: trace_id,
             question,
             answer: content,
             citations,
@@ -96,11 +96,11 @@ export function Chat({
         } else if (event.type === "done") {
           const { content, citations, figures, unsupported, uncited, skipped } = event;
           const checks = { figures, unsupported, uncited, skipped };
-          const answerId = event.answer_id;
-          update(() => ({ answer: content, citations, checks, finished: true, answerId }));
+          const traceId = event.trace_id;
+          update(() => ({ answer: content, citations, checks, finished: true, traceId }));
           onAnswered(event.conversation_id);
         } else if (event.type === "error") {
-          update(() => ({ error: event.message }));
+          update(() => ({ error: event.message, traceId: event.trace_id }));
         }
       });
     } catch (reason) {
@@ -216,9 +216,9 @@ function Answer({
   open?: number;
   onCite: (marker: number) => void;
   onRetry?: () => void;
-  onTrace: (answerId: string) => void;
+  onTrace: (traceId: string) => void;
 }) {
-  const { steps, finished, error, answer, citations, checks, answerId } = exchange;
+  const { steps, finished, error, answer, citations, checks, traceId } = exchange;
   const working = !finished && !error;
   const limited = error !== undefined && /rate.?limit/i.test(error);
 
@@ -267,11 +267,7 @@ function Answer({
       {finished && answer && (
         <div className="flex flex-wrap items-center gap-1">
           <CopyButton answer={answer} />
-          {answerId && (
-            <Button variant="ghost" size="sm" onClick={() => onTrace(answerId)}>
-              <Activity aria-hidden /> View trace
-            </Button>
-          )}
+          {traceId && <TraceLink traceId={traceId} onTrace={onTrace} />}
         </div>
       )}
       {error &&
@@ -296,6 +292,7 @@ function Answer({
             {error}
           </p>
         ))}
+      {error && traceId && <TraceLink traceId={traceId} onTrace={onTrace} />}
     </article>
   );
 }
@@ -349,5 +346,19 @@ function Steps({
         })}
       </ol>
     </details>
+  );
+}
+
+/** Opens a run's steps, naming its trace so it can be quoted. */
+function TraceLink({ traceId, onTrace }: { traceId: string; onTrace: (traceId: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="ghost" size="sm" onClick={() => onTrace(traceId)}>
+        <Activity aria-hidden /> View trace
+      </Button>
+      <span className="font-mono text-xs break-all text-muted-foreground">
+        Trace {traceId.slice(0, 8)}
+      </span>
+    </div>
   );
 }

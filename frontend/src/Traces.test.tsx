@@ -4,14 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 
-const summary = (answer_id: string, question: string, extra: object = {}) => ({
-  answer_id,
-  conversation_id: "c1",
+const summary = (trace_id: string, question: string, extra: object = {}) => ({
+  trace_id,
+  answer_id: "x" + trace_id,
+  error: null,
   question,
   asked_at: "2026-11-27T12:00:00Z",
   ms: 4200,
   tokens: 1830,
-  steps: 4,
   errors: 0,
   ...extra,
 });
@@ -28,6 +28,8 @@ const step = (id: string, name: string, extra: object = {}) => ({
   completion_tokens: null,
   evidence: null,
   detail: null,
+  input: null,
+  output: null,
   error: null,
   ...extra,
 });
@@ -40,6 +42,13 @@ const steps = [
     ms: 800,
     evidence: 2,
     detail: "SELECT value FROM facts",
+    input: { question: "What was revenue?" },
+    output: {
+      ranked: [
+        { rank: 1, score: 0.91, filing: "acme.pdf", page: 3 },
+        { rank: 2, score: 0.4, filing: "other.pdf", page: 7 },
+      ],
+    },
   }),
   step("w", "write", { started_ms: 2100, ms: 2100 }),
   step("m", "chat openai/gpt-oss-120b", {
@@ -60,6 +69,7 @@ const saved = {
   answers: [
     {
       id: "a1",
+      trace_id: "a1",
       question: "Older question?",
       content: "Noted.",
       citations: [],
@@ -81,7 +91,7 @@ function server({ traces = [summary("a2", "Newer question?"), summary("a1", "Old
     if (url === "/api/traces/gone") {
       return Response.json({ detail: "No trace was kept for this Answer." }, { status: 404 });
     }
-    const found = traces.find((t) => url === `/api/traces/${t.answer_id}`);
+    const found = traces.find((t) => url === `/api/traces/${t.trace_id}`);
     return Response.json({ ...found, steps });
   });
   vi.stubGlobal("fetch", fetch);
@@ -122,6 +132,7 @@ describe("Traces", () => {
     expect(rows[3]).toHaveTextContent("openai/gpt-oss-120b");
     expect(rows[3]).toHaveTextContent("1,500 in, 330 out");
     expect(rows[3]).toHaveTextContent("Groq refused (status 500).");
+    expect(screen.getByText("a2")).toBeInTheDocument(); // the trace id
     expect(within(rows[1]).getByTestId("bar")).toHaveStyle({ left: "23.8095%", width: "19.0476%" });
   });
 
@@ -165,5 +176,71 @@ describe("Traces", () => {
     await openTraces();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No trace was kept");
+  });
+
+  const openStep = async (title: string) => {
+    server({});
+    render(<App />);
+    await openTraces();
+    const row = within(await screen.findByRole("list", { name: "Steps" }))
+      .getByText(title)
+      .closest("li")!;
+    await userEvent.click(within(row).getByRole("button", { name: `Show ${title}` }));
+    return row;
+  };
+
+  it("opens a step to show its input, and its ranked output as a table", async () => {
+    const row = await openStep("SQL query");
+
+    const input = within(row).getByRole("region", { name: "Input" });
+    expect(input).toHaveTextContent("What was revenue?");
+    const table = within(within(row).getByRole("region", { name: "Output" })).getByRole("table");
+    const rows = within(table).getAllByRole("row");
+    expect(rows[0]).toHaveTextContent("rankscorefilingpage");
+    expect(rows[1]).toHaveTextContent("10.91acme.pdf3");
+  });
+
+  it("switches to raw JSON and copies it", async () => {
+    const user = userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const row = await openStep("SQL query");
+    const input = within(row).getByRole("region", { name: "Input" });
+
+    await user.click(within(input).getByRole("button", { name: "Raw JSON" }));
+
+    const raw = JSON.stringify({ question: "What was revenue?" }, null, 2);
+    expect(input.querySelector("pre")!.textContent).toBe(raw);
+    await user.click(within(input).getByRole("button", { name: "Copy" }));
+    expect(copy).toHaveBeenCalledWith(raw);
+  });
+
+  it("marks a Question that got no Answer", async () => {
+    server({ traces: [summary("a3", "Failed question?", { answer_id: null, error: "Busy." })] });
+    render(<App />);
+
+    await openTraces();
+
+    expect(await screen.findByRole("button", { name: /Failed question/ })).toHaveTextContent(
+      "Not answered",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Busy.");
+  });
+
+  it("goes from an error to the failed run's trace", async () => {
+    const fetch = server({ traces: [summary("a3", "Failed question?", { error: "Busy." })] });
+    render(<App />);
+    const inner = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url: string) =>
+      url === "/api/questions"
+        ? new Response('event: error\ndata: {"message": "Busy.", "trace_id": "a3"}\n\n')
+        : inner(url),
+    );
+    await userEvent.type(await screen.findByLabelText("Question"), "Failed question?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+
+    expect(await screen.findByText(/Trace a3/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View trace" }));
+
+    expect(await screen.findByRole("heading", { name: "Failed question?" })).toBeInTheDocument();
   });
 });

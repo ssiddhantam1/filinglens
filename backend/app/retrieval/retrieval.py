@@ -7,11 +7,11 @@ Question, the user and how many Chunks they want.
 import logging
 import re
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
 from typing import Literal
 
-from openinference.semconv.trace import SpanAttributes
+from opentelemetry.trace import Span
 from rank_bm25 import BM25Okapi
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, sessionmaker
@@ -78,37 +78,45 @@ class Retrieval:
 
     def retrieve(self, question: str, user_id: uuid.UUID, k: int) -> Retrieved:
         """The Evidence from the k best Chunks, and how well it matches."""
-        asked = {SpanAttributes.INPUT_VALUE: question}
-        with tracing.step("retrieval", "RETRIEVER", asked) as span:
-            found = self._retrieve(question, user_id, k)
+        with tracing.step("retrieval", "RETRIEVER") as span:
+            tracing.note(span, given={"question": question, "mode": self._mode, "chunks": k})
+            found = self._retrieve(question, user_id, k, span)
             span.set_attribute(tracing.EVIDENCE_COUNT, len(found.evidence))
-            span.set_attribute(
-                SpanAttributes.OUTPUT_VALUE, "\n".join(item.text for item in found.evidence)
-            )
             return found
 
-    def _retrieve(self, question: str, user_id: uuid.UUID, k: int) -> Retrieved:
+    def _retrieve(self, question: str, user_id: uuid.UUID, k: int, span: Span) -> Retrieved:
         [vector] = self._embedder.embed([question])
         # Extra hits make up for any that no longer exist in Postgres.
-        similarity = dict(self._index.nearest(vector, user_id, max(CANDIDATES, k) * 2))
-        with self._sessions() as session:
-            chunks = {
-                chunk.id: chunk
-                for chunk in session.scalars(
-                    select(ChunkRecord)
-                    .options(joinedload(ChunkRecord.filing))
-                    .where(ChunkRecord.user_id == user_id, ChunkRecord.indexed)
-                )
-            }
-        dense = [chunk_id for chunk_id in similarity if chunk_id in chunks]
+        with tracing.step("dense search", "RETRIEVER") as searched:
+            tracing.note(searched, given={"question": question, "top": CANDIDATES})
+            similarity = dict(self._index.nearest(vector, user_id, max(CANDIDATES, k) * 2))
+            with self._sessions() as session:
+                chunks = {
+                    chunk.id: chunk
+                    for chunk in session.scalars(
+                        select(ChunkRecord)
+                        .options(joinedload(ChunkRecord.filing))
+                        .where(ChunkRecord.user_id == user_id, ChunkRecord.indexed)
+                    )
+                }
+            dense = [chunk_id for chunk_id in similarity if chunk_id in chunks]
+            _noted(searched, dense[:CANDIDATES], similarity, chunks)
 
         scores: dict[uuid.UUID, float] = similarity
         reranked = False
         if self._mode == "dense":
             best = dense[:k]
         else:
-            keyword = _keyword_ranking(question, list(chunks.values()))
-            candidates = _fuse(dense[:CANDIDATES], keyword[:CANDIDATES])[:CANDIDATES]
+            with tracing.step("keyword search", "RETRIEVER") as searched:
+                tracing.note(searched, given={"words": _tokens(question), "top": CANDIDATES})
+                matched = _keyword_ranking(question, list(chunks.values()))
+                keyword = list(matched)
+                _noted(searched, keyword[:CANDIDATES], matched, chunks)
+            with tracing.step("fusion", "RETRIEVER") as searched:
+                tracing.note(searched, given={"method": "reciprocal rank fusion", "k": RRF_K})
+                fused = _fuse(dense[:CANDIDATES], keyword[:CANDIDATES])
+                candidates = list(fused)[:CANDIDATES]
+                _noted(searched, candidates, fused, chunks)
             best = candidates[:k]
             if candidates:
                 try:
@@ -117,40 +125,85 @@ class Retrieval:
                     log.warning("Reranking skipped: %s", error)
                 else:
                     scores = dict(zip(candidates, values, strict=True))
-                    best = sorted(candidates, key=lambda i: scores[i], reverse=True)[:k]
+                    ordered = sorted(candidates, key=lambda i: scores[i], reverse=True)
+                    best = ordered[:k]
                     reranked = True
+                    with tracing.step("rerank order", "RETRIEVER") as searched:
+                        tracing.note(searched, given={"candidates": len(candidates)})
+                        _noted(searched, ordered, scores, chunks)
 
         threshold = self._min_rerank_score if reranked else self._min_dense_score
         found = [scores.get(chunk_id, 0.0) for chunk_id in best]
+        strength = Strength(
+            top_score=max(found, default=0.0),
+            above_threshold=sum(score >= threshold for score in found),
+            reranked=reranked,
+        )
+        tracing.note(
+            span,
+            made={
+                "chosen": _rows(best, scores, chunks),
+                "reranked": reranked,
+                "strength": asdict(strength),
+            },
+        )
         return Retrieved(
             evidence=[item for chunk_id in best for item in evidence_from(chunks[chunk_id])],
-            strength=Strength(
-                top_score=max(found, default=0.0),
-                above_threshold=sum(score >= threshold for score in found),
-                reranked=reranked,
-            ),
+            strength=strength,
         )
+
+
+PREVIEW = 80  # characters of a Chunk shown in a ranking
+
+
+def _rows(
+    ranked: Sequence[uuid.UUID],
+    scores: Mapping[uuid.UUID, float],
+    chunks: Mapping[uuid.UUID, ChunkRecord],
+) -> list[dict[str, object]]:
+    return [
+        {
+            "rank": rank,
+            "score": round(float(scores.get(chunk_id, 0.0)), 5),
+            "filing": chunks[chunk_id].filing.name,
+            "page": chunks[chunk_id].page,
+            "text": " ".join(chunks[chunk_id].text.split())[:PREVIEW],
+        }
+        for rank, chunk_id in enumerate(ranked, start=1)
+    ]
+
+
+def _noted(
+    span: Span,
+    ranked: Sequence[uuid.UUID],
+    scores: Mapping[uuid.UUID, float],
+    chunks: Mapping[uuid.UUID, ChunkRecord],
+) -> None:
+    span.set_attribute(tracing.EVIDENCE_COUNT, len(ranked))
+    tracing.note(span, made={"ranked": _rows(ranked, scores, chunks)})
 
 
 def _tokens(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower().replace(",", ""))
 
 
-def _keyword_ranking(question: str, chunks: Sequence[ChunkRecord]) -> list[uuid.UUID]:
-    """BM25 over the user's Chunks, keeping only those that share a word."""
+def _keyword_ranking(question: str, chunks: Sequence[ChunkRecord]) -> dict[uuid.UUID, float]:
+    """BM25 over the user's Chunks, keeping only those that share a word. Best first."""
     if not chunks:
-        return []
+        return {}
     documents = [_tokens(chunk.text) for chunk in chunks]
     wanted = _tokens(question)
     scores = BM25Okapi(documents).get_scores(wanted)
     matches = [i for i, words in enumerate(documents) if set(wanted) & set(words)]
-    return [chunks[i].id for i in sorted(matches, key=lambda i: scores[i], reverse=True)]
+    ordered = sorted(matches, key=lambda i: scores[i], reverse=True)
+    return {chunks[i].id: float(scores[i]) for i in ordered}
 
 
-def _fuse(*rankings: Sequence[uuid.UUID]) -> list[uuid.UUID]:
+def _fuse(*rankings: Sequence[uuid.UUID]) -> dict[uuid.UUID, float]:
     """Reciprocal rank fusion: Chunks ranked well by either search come first."""
     totals: dict[uuid.UUID, float] = {}
     for ranking in rankings:
         for rank, chunk_id in enumerate(ranking):
             totals[chunk_id] = totals.get(chunk_id, 0) + 1 / (RRF_K + rank + 1)
-    return sorted(totals, key=lambda chunk_id: totals[chunk_id], reverse=True)
+    ordered = sorted(totals, key=lambda chunk_id: totals[chunk_id], reverse=True)
+    return {chunk_id: totals[chunk_id] for chunk_id in ordered}

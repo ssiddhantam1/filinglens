@@ -1,5 +1,6 @@
 """Answers a Question from Evidence, reporting progress as typed events."""
 
+import json
 import logging
 import uuid
 from collections.abc import Iterator
@@ -12,14 +13,25 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import tracing
 from app.answering.conversations import join_conversation
 from app.answering.graph import Agent, Draft
+from app.answering.traces import Traces
 from app.core.config import Settings
-from app.db.models import EvidenceRecord, Message, TraceStep
+from app.db.models import EvidenceRecord, Message
 from app.evidence import Evidence
 from app.providers.base import ProviderError
 from app.providers.factory import Providers
 from app.retrieval.retrieval import Retrieval
 
 log = logging.getLogger(__name__)
+
+CRASHED = "Something went wrong. See the server log."
+
+
+class _Failed(Exception):
+    """A Question that got no Answer, with the trace that shows why."""
+
+    def __init__(self, cause: Exception, message: str, trace_id: str | None) -> None:
+        super().__init__(message)
+        self.cause, self.message, self.trace_id = cause, message, trace_id
 
 
 @dataclass(frozen=True)
@@ -35,8 +47,9 @@ class Answering:
         retrieval: Retrieval,
         providers: Providers,
         settings: Settings,
+        traces: Traces,
     ) -> None:
-        self._sessions = sessions
+        self._sessions, self._traces = sessions, traces
         self._agent = Agent(retrieval, providers, settings)
 
     def answer(
@@ -48,11 +61,16 @@ class Answering:
         """
         try:
             yield from self._answer(question, user_id, conversation_id)
-        except ProviderError as error:
-            yield Event("error", {"message": str(error)})
+        except _Failed as failure:
+            if not isinstance(failure.cause, ProviderError):
+                log.error("Answering crashed", exc_info=failure.cause)
+            data: dict[str, Any] = {"message": failure.message}
+            if failure.trace_id:
+                data["trace_id"] = failure.trace_id
+            yield Event("error", data)
         except Exception:
             log.exception("Answering crashed")
-            yield Event("error", {"message": "Something went wrong. See the server log."})
+            yield Event("error", {"message": CRASHED})
 
     def _answer(
         self, question: str, user_id: uuid.UUID, conversation_id: uuid.UUID | None
@@ -60,17 +78,29 @@ class Answering:
         state: dict[str, Any] = {}
         answer_id = uuid.uuid4()
         with tracing.collecting(str(answer_id)) as traced:
-            for mode, item in self._agent.graph.stream(
-                {"question": question, "user_id": user_id},
-                # Names the Answer in its trace.
-                config={"run_name": "answer", "metadata": {"answer_id": str(answer_id)}},
-                stream_mode=["custom", "values"],
-            ):
-                if mode == "custom":
-                    yield Event(*item)
-                else:
-                    state = cast(dict[str, Any], item)
-            steps = traced()
+            try:
+                for mode, item in self._agent.graph.stream(
+                    {"question": question, "user_id": user_id},
+                    # Names the Answer in its trace.
+                    config={"run_name": "answer", "metadata": {"answer_id": str(answer_id)}},
+                    stream_mode=["custom", "values"],
+                ):
+                    if mode == "custom":
+                        yield Event(*item)
+                    else:
+                        state = cast(dict[str, Any], item)
+            except Exception as error:
+                message = str(error) if isinstance(error, ProviderError) else CRASHED
+                collected = _described(traced(), question, {"error": message})
+                trace_id = self._traces.save(
+                    collected,
+                    user_id,
+                    question,
+                    conversation_id=conversation_id,
+                    error=message,
+                )
+                raise _Failed(error, message, trace_id) from error
+            collected = traced()
         draft: Draft = state["draft"]
         evidence: list[Evidence] = state["evidence"]
         checks: dict[str, Any] = to_jsonable_python(
@@ -82,7 +112,16 @@ class Answering:
             }
         )
         conversation_id = self._save(
-            answer_id, question, draft.content, checks, evidence, steps, user_id, conversation_id
+            answer_id, question, draft.content, checks, evidence, user_id, conversation_id
+        )
+        made = {
+            "answer": draft.content,
+            "cited": draft.cited,
+            "sources searched": state["routes"],
+            "passed over": state["skipped"],
+        }
+        trace_id = self._traces.save(
+            _described(collected, question, made), user_id, question, answer_id, conversation_id
         )
         citations = [
             {"marker": n, "evidence": to_jsonable_python(asdict(evidence[n - 1]))}
@@ -92,6 +131,7 @@ class Answering:
             "done",
             {
                 "answer_id": str(answer_id),
+                "trace_id": trace_id,
                 "conversation_id": str(conversation_id),
                 "content": draft.content,
                 "citations": citations,
@@ -108,7 +148,6 @@ class Answering:
         content: str,
         checks: dict[str, Any],
         evidence: list[Evidence],
-        steps: list[dict[str, Any]],
         user_id: uuid.UUID,
         conversation_id: uuid.UUID | None,
     ) -> uuid.UUID:
@@ -139,8 +178,15 @@ class Answering:
                 )
                 for marker, item in enumerate(evidence, start=1)
             )
-            session.add_all(
-                TraceStep(user_id=user_id, message=answer, position=position, **step)
-                for position, step in enumerate(steps)
-            )
         return conversation.id
+
+
+def _described(
+    collected: tracing.Collected, question: str, made: dict[str, Any]
+) -> tracing.Collected:
+    """Gives the step that stands for the whole run its input and output."""
+    for step in collected.steps:
+        if step["name"] == "answer":
+            step["input"] = json.loads(tracing.as_json({"question": question}))
+            step["output"] = json.loads(tracing.as_json(made))
+    return collected

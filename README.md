@@ -24,7 +24,9 @@ The **Chunks** screen lists the pieces each Filing was split into, with their pa
 
 ## Evals and traces
 
-The **Traces** screen shows how each saved Answer was made: every step on a time line, with its model, tokens, Evidence found, SQL query and errors. **View trace** under an Answer opens it. It needs nothing extra.
+The **Traces** screen shows every Question run on a time line, answered or not. Open a step to see what it was given and what it made: each search ranking with its scores, the SQL and its attempts, web results, the full prompts and replies, and each figure's check. Each field can be read laid out or as raw JSON, and copied. **View trace** under an Answer or an error opens it, and its trace ID is there to quote. It needs nothing extra.
+
+Traces are kept in your database, each field cut to about 20 KB with Provider keys removed, and are removed after 30 days (`TRACE_RETENTION_DAYS`).
 
 `make eval` scores the dense baseline, hybrid retrieval and the agent on 46 questions, and writes an HTML scorecard ([how it works](backend/evals/README.md)). Each step of each Answer is logged to `traces/trace.jsonl` in the data folder, without Question or Answer text. For a visual view, Arize Phoenix runs locally as an optional service that is off by default: `make app-traced` runs the app sending to it, http://localhost:6006 shows the traces, and `make traces-stop` stops it.
 

@@ -143,26 +143,45 @@ class EvidenceRecord(Base):
     message: Mapped[Message] = relationship()
 
 
+class Trace(Base):
+    """One run of a Question: what each step was given and made, kept for a while."""
+
+    __tablename__ = "traces"
+
+    id: Mapped[str] = mapped_column(primary_key=True)  # the trace id its steps share
+    user_id: Mapped[uuid.UUID] = _user_id()
+    answer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )  # none when the Question was not answered
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    question: Mapped[str]
+    error: Mapped[str | None]
+    created_at: Mapped[datetime] = _created_at()
+
+
 class TraceStep(Base):
-    """One step of how an Answer was made: its time, model call and outcome."""
+    """One step of a trace: its time, model call and outcome."""
 
     __tablename__ = "trace_steps"
-    __table_args__ = (UniqueConstraint("message_id", "position"),)
+    __table_args__ = (UniqueConstraint("trace_id", "position"),)
 
     id: Mapped[uuid.UUID] = _id()
-    user_id: Mapped[uuid.UUID] = _user_id()
-    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    trace_id: Mapped[str] = mapped_column(ForeignKey("traces.id", ondelete="CASCADE"))
     position: Mapped[int]  # in the order the steps began
     span_id: Mapped[str]
     parent_id: Mapped[str | None]
     name: Mapped[str]
     kind: Mapped[str]
-    started_ms: Mapped[float]  # after the Answer began
+    started_ms: Mapped[float]  # after the run began
     ms: Mapped[float]
     model: Mapped[str | None]
     prompt_tokens: Mapped[int | None]
     completion_tokens: Mapped[int | None]
     evidence: Mapped[int | None]  # how many pieces the step found
     detail: Mapped[str | None]  # such as the query it ran
+    input: Mapped[Any] = mapped_column(JSONB(none_as_null=True))
+    output: Mapped[Any] = mapped_column(JSONB(none_as_null=True))
     error: Mapped[str | None]
-    message: Mapped[Message] = relationship()
+    trace: Mapped[Trace] = relationship()

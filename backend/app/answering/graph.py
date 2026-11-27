@@ -11,7 +11,7 @@ import logging
 import re
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from itertools import zip_longest
 from typing import Any, TypedDict
 
@@ -24,7 +24,7 @@ from app.answering.citations import resolve_citations
 from app.answering.now import asks_about_now
 from app.answering.prompt import build_prompt
 from app.core.config import Settings
-from app.evidence import Evidence
+from app.evidence import Evidence, FilingLocation, QueryLocation
 from app.number_check import CheckedFigure, check_figures
 from app.providers.base import ChatMessage, ProviderError
 from app.providers.factory import Providers
@@ -112,12 +112,25 @@ class Agent:
         routes = chosen["routes"]
         # Filings cannot say how things stand today. Judged from the words, so that it also
         # holds when the router is unavailable or misses it.
-        if (
+        present = (
             routes != ["direct"]
             and "web" in self._available()
             and asks_about_now(state["question"])
-        ):
+        )
+        if present:
             chosen["routes"] = [*[r for r in routes if r != "web"], "web"]
+        why = "the router model's choice (its reply is in the model call below)"
+        if not self._settings.agent or self._available() == ["filings"]:
+            why = "only your Filings can be searched, so nothing was asked"
+        elif "routing" in chosen["skipped"]:
+            why = "routing failed, so your Filings were chosen"
+        if present and "web" not in routes:
+            why += "; the web was added because the Question asks how things stand today"
+        tracing.note(
+            tracing.current(),
+            given={"question": state["question"], "sources available": self._available()},
+            made={"routes": chosen["routes"], "reason": why},
+        )
         return chosen
 
     def _choose_routes(self, state: State) -> State:
@@ -143,20 +156,28 @@ class Agent:
         update: State = {"found": dict(state["found"]), "skipped": list(state["skipped"])}
         for source in state["routes"]:
             self._gather(source, state["question"], state, update)
+        _searched(state["routes"], state["question"], update)
         return update
 
     def _grade(self, state: State) -> State:
-        if not (self._settings.agent and self._settings.grading):
-            return {"sufficient": True}
         evidence = _ordered(state["found"])
+        given = {"question": state["question"], "evidence": _shown(evidence)}
+        tracing.note(tracing.current(), given=given)
+        if not (self._settings.agent and self._settings.grading):
+            _graded(True, "", "grading is off, so the evidence was taken as enough")
+            return {"sufficient": True}
         if not evidence:
+            _graded(False, "", "there is no evidence yet, so nothing was asked")
             return {"sufficient": False, "search": ""}
         _step("grade", "Checking whether the evidence is enough")
         try:
             grade = judge.grade(self._providers.small_chat, state["question"], evidence)
         except ProviderError as error:
             log.warning("Grading skipped: %s", error)
+            _graded(True, "", "grading failed, so the evidence was taken as enough")
             return {"sufficient": True, "skipped": [*state["skipped"], "grading"]}
+        reason = "the grader model's decision (its reply is in the model call below)"
+        _graded(grade.sufficient, grade.search, reason)
         return {"sufficient": grade.sufficient, "search": grade.search}
 
     def _after_grading(self, state: State) -> str:
@@ -185,6 +206,7 @@ class Agent:
         }
         words = state.get("search") or state["question"]
         self._gather("filings", words, state, update)
+        _searched(["filings"], words, update)
         return update
 
     def _try_table(self, state: State) -> State:
@@ -192,12 +214,15 @@ class Agent:
         update: State = {"found": dict(state["found"]), "skipped": list(state["skipped"])}
         # The Question itself: the grader's search words are written for the Filings.
         self._gather("table", state["question"], state, update)
+        _searched(["table"], state["question"], update)
         return update
 
     def _web(self, state: State) -> State:
         _step("web", "Searching the web")
         update: State = {"found": dict(state["found"]), "skipped": list(state["skipped"])}
-        self._gather("web", state.get("search") or state["question"], state, update)
+        words = state.get("search") or state["question"]
+        self._gather("web", words, state, update)
+        _searched(["web"], words, update)
         return update
 
     def _write(self, state: State) -> State:
@@ -220,8 +245,13 @@ class Agent:
         update: State = {"evidence": evidence}
         if first is None:
             update["messages"] = messages
+        tracing.note(
+            tracing.current(), given={"prompt": messages, "evidence given": _shown(evidence)}
+        )
         if not evidence:
             nothing = NOTHING_ANYWHERE if self._settings.agent else NO_EVIDENCE
+            made = {"answer": nothing, "reason": "no evidence, so no model was asked"}
+            tracing.note(tracing.current(), made=made)
             return {**update, "draft": Draft(nothing, [])}
         pieces = []
         try:
@@ -233,23 +263,34 @@ class Agent:
                 raise
             # The first Answer still stands, with its flags.
             log.warning("Rewrite skipped: %s", error)
+            made = {"answer": first.content, "reason": "the rewrite failed, so the first stands"}
+            tracing.note(tracing.current(), made=made)
             return {"draft": first, "skipped": [*state["skipped"], "rewrite"]}
         content, cited = resolve_citations("".join(pieces), len(evidence))
+        written = {"streamed answer": "".join(pieces), "answer": content, "cited": cited}
+        tracing.note(tracing.current(), made=written)
         if first is not None:
             update["first_draft"] = first
         return {**update, "draft": Draft(content, cited)}
 
     def _check(self, state: State) -> State:
         draft, evidence = state["draft"], state["evidence"]
+        given = {"answer": draft.content, "cited": draft.cited}
+        tracing.note(tracing.current(), given=given)
         if not (self._settings.agent and self._settings.verification and evidence):
+            reason = "nothing was checked: checks are off, or there is no evidence"
+            tracing.note(tracing.current(), made={"outcome": reason})
             return {}
         if "rewrite" in state["skipped"]:
+            tracing.note(tracing.current(), made={"outcome": "the first Answer keeps its checks"})
             return {}
         _step("check", "Checking figures and sources")
         skipped = list(state["skipped"])
         with tracing.step("number check", "TOOL") as span:
+            tracing.note(span, given={**given, "question": state["question"]})
             figures = check_figures(draft.content, evidence, state["question"])
             span.set_attribute(tracing.DETAIL, _counted(figures))
+            tracing.note(span, made={"figures": [asdict(figure) for figure in figures]})
         admits = bool(_UNKNOWN.search(draft.content))
         unsupported: list[str] = []
         if draft.cited:
@@ -272,6 +313,19 @@ class Agent:
             unconfirmed = first.unsupported and "verification" in skipped[len(state["skipped"]) :]
             if unconfirmed or first.problems < checked.problems:
                 checked = first  # the rewrite is worse, or cannot be shown to be better
+        if first is None:
+            outcome = "write again" if checked.problems else "accept the answer"
+        else:
+            outcome = "keep the first answer" if checked is first else "keep the rewrite"
+        tracing.note(
+            tracing.current(),
+            made={
+                "figures": [f"{figure.text}: {figure.status}" for figure in checked.figures],
+                "unsupported claims": checked.unsupported,
+                "cites nothing": checked.uncited,
+                "outcome": outcome,
+            },
+        )
         return {"draft": checked, "skipped": skipped}
 
     def _after_checking(self, state: State) -> str:
@@ -286,6 +340,7 @@ class Agent:
         ]
         pieces = []
         skipped = list(state["skipped"])
+        tracing.note(tracing.current(), given={"prompt": messages})
         try:
             for piece in self._providers.small_chat.stream(messages):
                 pieces.append(piece)
@@ -295,6 +350,7 @@ class Agent:
             skipped.append("direct")
             pieces = [ABOUT]
         content, _ = resolve_citations("".join(pieces), 0)
+        tracing.note(tracing.current(), made={"answer": content})
         return {"draft": Draft(content, []), "evidence": [], "skipped": skipped}
 
     # Searching
@@ -343,6 +399,33 @@ class Agent:
 
 
 _UNKNOWN = re.compile(r"\b(?:don't|do not|cannot|can't) (?:know|determine|answer)\b", re.IGNORECASE)
+
+
+def _shown(evidence: Sequence[Evidence]) -> list[dict[str, object]]:
+    """Evidence as a trace lists it: its number, where it is from and how it begins."""
+    listed: list[dict[str, object]] = []
+    for number, item in enumerate(evidence, start=1):
+        place = item.location
+        if isinstance(place, FilingLocation):
+            origin = f"{place.filing_name}, page {place.page}"
+        elif isinstance(place, QueryLocation):
+            origin = f"{place.dataset}, row {place.row}"
+        else:
+            origin = place.url
+        text = " ".join(item.text.split())[:200]
+        listed.append({"n": number, "kind": item.kind, "from": origin, "text": text})
+    return listed
+
+
+def _searched(sources: Sequence[str], words: str, update: State) -> None:
+    found = {NAMES[s]: _shown(update["found"].get(s, [])) for s in sources if s in NAMES}
+    made = {"found": found, "passed over": update["skipped"]}
+    tracing.note(tracing.current(), given={"search words": words}, made=made)
+
+
+def _graded(sufficient: bool, search: str, reason: str) -> None:
+    made = {"sufficient": sufficient, "better search words": search, "reason": reason}
+    tracing.note(tracing.current(), made=made)
 
 
 def _counted(figures: Sequence[CheckedFigure]) -> str:
