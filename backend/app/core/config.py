@@ -44,8 +44,9 @@ class Settings(BaseSettings):
     # free-tier content to improve its products, so it should see public filings only.
     gemini_api_key: SecretStr = SecretStr("")
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    gemini_model: str = "gemini-3.1-flash-lite"  # gemini-3.8-flash is stronger
-    gemini_reasoning_effort: str = "minimal"  # thinking may use up the reply's tokens
+    gemini_model: str = "gemma-4-31b-it"  # any model of the Gemini API
+    # Thinking may use up the reply's tokens. Gemma takes only "minimal" (off) or "high".
+    gemini_reasoning_effort: str = "minimal"
     cloudflare_account_id: str = ""
     cloudflare_api_token: SecretStr = SecretStr("")
     cloudflare_base_url: str = "https://api.cloudflare.com/client/v4"

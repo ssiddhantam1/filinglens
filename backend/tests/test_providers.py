@@ -56,7 +56,7 @@ def test_gemini_answers_when_groq_and_openrouter_cannot(settings, task):
     )
     assert request.headers["authorization"] == "Bearer gem-key"
     body = json.loads(request.content)
-    assert body["model"] == "gemini-3.1-flash-lite"
+    assert body["model"] == "gemma-4-31b-it"
     assert body["reasoning_effort"] == "minimal"
 
 
@@ -82,10 +82,10 @@ def test_without_a_gemini_key_the_last_refusal_is_reported_as_before(settings):
 def test_the_gemini_model_and_effort_can_be_changed(settings):
     requests, transport = server(groq=429, openrouter=429)
     changed = chats(
-        settings, transport, gemini_model="gemini-3.8-flash", gemini_reasoning_effort="low"
+        settings, transport, gemini_model="gemini-3.1-flash-lite", gemini_reasoning_effort="low"
     )
 
     "".join(changed.chat.stream(QUESTION))
 
     body = json.loads(requests[-1].content)
-    assert (body["model"], body["reasoning_effort"]) == ("gemini-3.8-flash", "low")
+    assert (body["model"], body["reasoning_effort"]) == ("gemini-3.1-flash-lite", "low")
