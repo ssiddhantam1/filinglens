@@ -215,12 +215,13 @@ function Answer({
 
   return (
     <article className="flex flex-col gap-3">
-      <h3 className="text-lg leading-snug font-semibold tracking-tight break-words md:text-xl">
+      {/* The Question sits on the right and everything about the Answer on the left. */}
+      <h3 className="max-w-[85%] self-end rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed font-medium break-words text-primary-foreground">
         {exchange.question}
       </h3>
       {steps.length > 0 && <Steps steps={steps} working={working} finished={finished} />}
       {(answer || checks) && (
-        <Card className="flex min-w-0 flex-col gap-4 md:p-5">
+        <Card className="flex max-w-full min-w-0 flex-col gap-4 self-start rounded-bl-sm md:max-w-[92%] md:p-5">
           <AnswerText
             text={answer}
             markers={citations.map((c) => c.marker)}
@@ -254,7 +255,7 @@ function Answer({
         (limited ? (
           <div
             role="alert"
-            className="flex gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm"
+            className="flex max-w-full gap-3 self-start rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm md:max-w-[92%]"
           >
             <Hourglass aria-hidden className="size-5 shrink-0 text-warning" />
             <div className="flex flex-col items-start gap-2">
