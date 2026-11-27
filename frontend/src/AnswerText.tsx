@@ -3,6 +3,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
 import type { Checks } from "./api";
+import { readable } from "./readable";
 
 /** The part of a Markdown syntax tree that adding Citations needs. */
 type Node = {
@@ -131,7 +132,7 @@ export function AnswerText({
         remarkPlugins={[remarkGfm, remarkBreaks, citations(markers), figureMarks(figures)]}
         components={components}
       >
-        {text}
+        {readable(text)}
       </Markdown>
     </div>
   );

@@ -83,4 +83,41 @@ describe("Answer text", () => {
       ["$5 million", "web"],
     ]);
   });
+
+  it("writes a model's LaTeX as plain arithmetic, with its figures still marked", () => {
+    const { container } = render(
+      <AnswerText
+        text={String.raw`The change is:
+
+\[
+\frac{\$1,542\text{ million} - \$1,666\text{ million}}{1,666\text{ million}} \times 100 \approx -7.4\%
+\]
+
+Inline \(3.9 \div 21.7\) too.`}
+        markers={[]}
+        figures={[{ text: "-7.4", status: "unverified" }]}
+        onCite={vi.fn()}
+      />,
+    );
+
+    expect(container).toHaveTextContent(
+      "($1,542 million - $1,666 million) / 1,666 million × 100 ≈ -7.4%",
+    );
+    expect(container).toHaveTextContent("Inline 3.9 ÷ 21.7 too.");
+    expect(container.textContent).not.toMatch(/\\|\{|frac/);
+    expect(container.querySelector("mark")).toHaveTextContent("-7.4");
+  });
+
+  it("leaves money alone and reads an unfinished formula", () => {
+    const { container } = shown(String.raw`From $5 to $9. Then \[ 9 \times 2`);
+
+    expect(container).toHaveTextContent("From $5 to $9. Then");
+    expect(container).toHaveTextContent("9 × 2");
+  });
+
+  it("turns 【n】 into a Citation, also in a draft", () => {
+    shown("Sales rose【2†L1-L3】.", [2]);
+
+    expect(screen.getByRole("button", { name: "Citation 2" })).toBeInTheDocument();
+  });
 });
