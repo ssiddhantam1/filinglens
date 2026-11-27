@@ -1,4 +1,4 @@
-"""Chat models reached through the OpenAI-style API that Groq and OpenRouter share."""
+"""Chat models reached through the OpenAI-style API that Groq, Gemini and OpenRouter share."""
 
 import json
 import logging

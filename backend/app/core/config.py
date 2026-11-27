@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_model: str = "google/gemma-4-31b-it:free"
+    # The last resort, after Groq and OpenRouter, and only when a key is set. Google may use
+    # free-tier content to improve its products, so it should see public filings only.
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    gemini_model: str = "gemini-3.1-flash-lite"  # gemini-3.8-flash is stronger
+    gemini_reasoning_effort: str = "minimal"  # thinking may use up the reply's tokens
     cloudflare_account_id: str = ""
     cloudflare_api_token: SecretStr = SecretStr("")
     cloudflare_base_url: str = "https://api.cloudflare.com/client/v4"

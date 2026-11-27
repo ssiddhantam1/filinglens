@@ -50,7 +50,7 @@ Run the web app from `frontend/`, then open the address it prints:
 npm run dev
 ```
 
-The first upload downloads Docling's layout models. Answering needs your own Groq or OpenRouter key and a Cloudflare account id and token in `.env`.
+The first upload downloads Docling's layout models. Answering needs your own Groq, Gemini or OpenRouter key and a Cloudflare account id and token in `.env`. With more than one chat key, they are tried in the order Groq, OpenRouter, Gemini; Google may use Gemini free-tier content to improve its products.
 
 ## Accounts
 

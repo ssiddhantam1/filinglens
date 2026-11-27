@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
+import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
@@ -25,13 +26,19 @@ class Providers:
 Task = Literal["answer", "sql", "small"]
 
 
-def groq_chat(settings: Settings, task: Task = "answer", max_wait: float = 0) -> ChatModel:
+def groq_chat(
+    settings: Settings,
+    task: Task = "answer",
+    max_wait: float = 0,
+    transport: httpx.BaseTransport | None = None,
+) -> ChatModel:
     return OpenAICompatibleChat(
         "Groq",
         settings.groq_base_url,
         settings.groq_api_key.get_secret_value(),
         settings.groq_small_model if task == "small" else settings.groq_model,
         _max_tokens(settings, task),
+        transport=transport,
         reasoning_effort=None if task == "answer" else "low",
         max_wait=max_wait,
     )
@@ -41,7 +48,11 @@ def _max_tokens(settings: Settings, task: Task) -> int:
     return settings.max_small_tokens if task == "small" else settings.max_answer_tokens
 
 
-def real_providers(settings: Settings, sessions: sessionmaker[Session]) -> Providers:
+def real_providers(
+    settings: Settings,
+    sessions: sessionmaker[Session],
+    transport: httpx.BaseTransport | None = None,  # for the chat models, in tests
+) -> Providers:
     cloudflare = CloudflareAI(
         account_id=settings.cloudflare_account_id,
         api_token=settings.cloudflare_api_token.get_secret_value(),
@@ -56,8 +67,22 @@ def real_providers(settings: Settings, sessions: sessionmaker[Session]) -> Provi
             settings.openrouter_api_key.get_secret_value(),
             settings.openrouter_model,
             _max_tokens(settings, task),
+            transport=transport,
         )
-        return FallbackChat([groq_chat(settings, task), openrouter])
+        models = [groq_chat(settings, task, transport=transport), openrouter]
+        if settings.gemini_api_key.get_secret_value():
+            models.append(
+                OpenAICompatibleChat(
+                    "Gemini",
+                    settings.gemini_base_url,
+                    settings.gemini_api_key.get_secret_value(),
+                    settings.gemini_model,
+                    _max_tokens(settings, task),
+                    transport=transport,
+                    reasoning_effort=settings.gemini_reasoning_effort,
+                )
+            )
+        return FallbackChat(models)
 
     return Providers(
         embedder=cloudflare,
