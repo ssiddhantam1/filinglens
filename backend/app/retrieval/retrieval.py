@@ -11,10 +11,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from openinference.semconv.trace import SpanAttributes
 from rank_bm25 import BM25Okapi
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
+from app import tracing
 from app.db.models import ChunkRecord, Filing
 from app.evidence import Evidence
 from app.providers.base import Embedder, ProviderError, Reranker
@@ -76,6 +78,16 @@ class Retrieval:
 
     def retrieve(self, question: str, user_id: uuid.UUID, k: int) -> Retrieved:
         """The Evidence from the k best Chunks, and how well it matches."""
+        asked = {SpanAttributes.INPUT_VALUE: question}
+        with tracing.step("retrieval", "RETRIEVER", asked) as span:
+            found = self._retrieve(question, user_id, k)
+            span.set_attribute(tracing.EVIDENCE_COUNT, len(found.evidence))
+            span.set_attribute(
+                SpanAttributes.OUTPUT_VALUE, "\n".join(item.text for item in found.evidence)
+            )
+            return found
+
+    def _retrieve(self, question: str, user_id: uuid.UUID, k: int) -> Retrieved:
         [vector] = self._embedder.embed([question])
         # Extra hits make up for any that no longer exist in Postgres.
         similarity = dict(self._index.nearest(vector, user_id, max(CANDIDATES, k) * 2))

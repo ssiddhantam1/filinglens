@@ -12,7 +12,13 @@ import { suggestionsFor } from "./suggestions";
 /** The Conversation on screen, if saved yet. A new `view` starts the screen afresh. */
 type Open = { view: number; id?: string };
 
-export function Workspace({ pollMs }: { pollMs: number }) {
+export function Workspace({
+  pollMs,
+  onTrace,
+}: {
+  pollMs: number;
+  onTrace: (answerId: string) => void;
+}) {
   const [conversations, setConversations] = useState<ConversationSummary[]>();
   const [open, setOpen] = useState<Open>({ view: 0 });
   const [error, setError] = useState("");
@@ -121,6 +127,7 @@ export function Workspace({ pollMs }: { pollMs: number }) {
         suggestions={suggestionsFor(ready)}
         onAnswered={(id) => answered(open.view, id)}
         onGone={() => gone(open.view)}
+        onTrace={onTrace}
       />
     </div>
   );

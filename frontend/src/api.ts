@@ -161,3 +161,37 @@ export async function askQuestion(
   }
   if (!finished) throw new Error("The answer stopped before finishing.");
 }
+
+export type TraceSummary = {
+  answer_id: string;
+  question: string;
+  asked_at: string;
+  ms: number;
+  tokens: number;
+  errors: number;
+};
+
+/** One step of how an Answer was made. Times are in milliseconds from when it began. */
+export type TraceStep = {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  started_ms: number;
+  ms: number;
+  model: string | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  evidence: number | null;
+  detail: string | null;
+  error: string | null;
+};
+
+export type Trace = { answer_id: string; question: string; steps: TraceStep[] };
+
+export async function listTraces(): Promise<TraceSummary[]> {
+  return (await checked(await fetch("/api/traces"))).json();
+}
+
+export async function readTrace(answerId: string): Promise<Trace> {
+  return (await checked(await fetch(`/api/traces/${answerId}`))).json();
+}

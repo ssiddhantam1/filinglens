@@ -141,3 +141,28 @@ class EvidenceRecord(Base):
     location: Mapped[dict[str, Any]] = mapped_column(JSONB)
     figures: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
     message: Mapped[Message] = relationship()
+
+
+class TraceStep(Base):
+    """One step of how an Answer was made: its time, model call and outcome."""
+
+    __tablename__ = "trace_steps"
+    __table_args__ = (UniqueConstraint("message_id", "position"),)
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user_id()
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    position: Mapped[int]  # in the order the steps began
+    span_id: Mapped[str]
+    parent_id: Mapped[str | None]
+    name: Mapped[str]
+    kind: Mapped[str]
+    started_ms: Mapped[float]  # after the Answer began
+    ms: Mapped[float]
+    model: Mapped[str | None]
+    prompt_tokens: Mapped[int | None]
+    completion_tokens: Mapped[int | None]
+    evidence: Mapped[int | None]  # how many pieces the step found
+    detail: Mapped[str | None]  # such as the query it ran
+    error: Mapped[str | None]
+    message: Mapped[Message] = relationship()

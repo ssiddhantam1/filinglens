@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+from openinference.semconv.trace import SpanAttributes
 
+from app import tracing
 from app.evidence import Evidence, Figure, QueryLocation
 from app.providers.base import ChatMessage, ChatModel
 from app.tablequery.safety import UnsafeQuery, safe_sql
@@ -89,6 +91,16 @@ class TableQuery:
 
     def ask(self, question: str) -> list[Evidence]:
         """One piece of Evidence per result row, or none if nothing matched."""
+        asked = {SpanAttributes.INPUT_VALUE: question}
+        with tracing.step("table query", "TOOL", asked) as span:
+            found = self._ask(question)
+            span.set_attribute(tracing.EVIDENCE_COUNT, len(found))
+            if found and isinstance(found[0].location, QueryLocation):
+                span.set_attribute(SpanAttributes.OUTPUT_VALUE, found[0].location.query)
+                span.set_attribute(tracing.DETAIL, found[0].location.query[:2000])
+            return found
+
+    def _ask(self, question: str) -> list[Evidence]:
         with duckdb.connect(
             str(self._database),
             read_only=True,

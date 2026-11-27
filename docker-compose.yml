@@ -31,6 +31,8 @@ services:
       DATA_DIR: /data
       SEC_DATABASE_PATH: /data/sec/facts.duckdb
       HF_HOME: /data/models # Docling's layout models, downloaded on the first upload
+      # Empty, so nothing is sent to Phoenix, unless `make app-traced` sets it.
+      TRACING_ENDPOINT: ${TRACING_ENDPOINT:-}
     volumes:
       - data:/data
     depends_on:
@@ -58,6 +60,33 @@ services:
       api:
         condition: service_healthy
 
+  # Optional, and off by default because it takes a few hundred MB of memory: shows each
+  # traced step at http://localhost:6006. See the Makefile.
+  phoenix:
+    image: arizephoenix/phoenix:version-22.1.0
+    profiles: [tracing]
+    environment:
+      PHOENIX_WORKING_DIR: /data
+      # Nothing leaves this computer: no usage reports, no fonts or scripts from elsewhere.
+      PHOENIX_TELEMETRY_ENABLED: "false"
+      PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
+    ports:
+      - "127.0.0.1:${PHOENIX_PORT:-6006}:6006"
+    volumes:
+      - phoenix:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/usr/bin/python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:6006/healthz')",
+        ]
+      interval: 5s
+      start_period: 90s
+      retries: 10
+
 volumes:
   db:
   data:
+  phoenix:

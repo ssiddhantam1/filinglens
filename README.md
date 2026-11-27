@@ -18,6 +18,12 @@ For SEC financial data (see [The agent](#the-agent)), put a quarter's ZIP in `da
 docker compose run --rm -v ./data/sec:/downloads:ro api python -m app.tablequery.load /downloads/2018q1.zip
 ```
 
+## Evals and traces
+
+The **Traces** screen shows how each saved Answer was made: every step on a time line, with its model, tokens, Evidence found, SQL query and errors. **View trace** under an Answer opens it. It needs nothing extra.
+
+`make eval` scores the dense baseline, hybrid retrieval and the agent on 46 questions, and writes an HTML scorecard ([how it works](backend/evals/README.md)). Each step of each Answer is logged to `traces/trace.jsonl` in the data folder, without Question or Answer text. For a visual view, Arize Phoenix runs locally as an optional service that is off by default: `make app-traced` runs the app sending to it, http://localhost:6006 shows the traces, and `make traces-stop` stops it.
+
 ## Setup without Docker
 
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node and PostgreSQL 17.

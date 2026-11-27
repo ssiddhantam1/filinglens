@@ -1,3 +1,5 @@
 backend/uv.lock
 package-lock.json
 sample/
+# Generated scorecards
+backend/evals/reports/

@@ -18,6 +18,7 @@ from typing import Any, TypedDict
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
+from app import tracing
 from app.answering import judge
 from app.answering.citations import resolve_citations
 from app.answering.now import asks_about_now
@@ -246,7 +247,9 @@ class Agent:
             return {}
         _step("check", "Checking figures and sources")
         skipped = list(state["skipped"])
-        figures = check_figures(draft.content, evidence, state["question"])
+        with tracing.step("number check", "TOOL") as span:
+            figures = check_figures(draft.content, evidence, state["question"])
+            span.set_attribute(tracing.DETAIL, _counted(figures))
         admits = bool(_UNKNOWN.search(draft.content))
         unsupported: list[str] = []
         if draft.cited:
@@ -340,6 +343,13 @@ class Agent:
 
 
 _UNKNOWN = re.compile(r"\b(?:don't|do not|cannot|can't) (?:know|determine|answer)\b", re.IGNORECASE)
+
+
+def _counted(figures: Sequence[CheckedFigure]) -> str:
+    """Such as "2 verified, 1 unverified"."""
+    statuses = [figure.status for figure in figures]
+    order = ("verified", "calculated", "web", "unverified")
+    return ", ".join(f"{statuses.count(s)} {s}" for s in order if s in statuses) or "no figures"
 
 
 def _step(step: str, message: str) -> None:

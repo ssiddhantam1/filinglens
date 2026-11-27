@@ -4,13 +4,17 @@ import { useEffect, useState } from "react";
 import { type Account, currentAccount, onSessionEnd, signOut } from "./api";
 import { Brand } from "./Brand";
 import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
 import { SignIn } from "./SignIn";
+import { Traces } from "./Traces";
 import { Workspace } from "./Workspace";
 
 export function App({ pollMs = 1500 }: { pollMs?: number }) {
   // undefined until the server has said whether anyone is signed in
   const [account, setAccount] = useState<Account | null>();
   const [error, setError] = useState("");
+  // null: the research screen. Otherwise the traces, opened at one Answer's if named.
+  const [traces, setTraces] = useState<{ answerId?: string } | null>(null);
 
   useEffect(() => {
     onSessionEnd(() => setAccount(null));
@@ -22,6 +26,7 @@ export function App({ pollMs = 1500 }: { pollMs?: number }) {
     try {
       await signOut();
       setAccount(null);
+      setTraces(null);
     } catch (reason) {
       setError((reason as Error).message);
     }
@@ -32,7 +37,29 @@ export function App({ pollMs = 1500 }: { pollMs?: number }) {
       {account !== null && (
         <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-card px-4">
           <Brand />
-          <p className="mr-auto hidden text-xs text-muted-foreground md:block">
+          {account && (
+            <nav aria-label="Screens" className="flex gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-current={!traces}
+                className={cn(!traces && "bg-accent text-primary")}
+                onClick={() => setTraces(null)}
+              >
+                Research
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-current={!!traces}
+                className={cn(traces && "bg-accent text-primary")}
+                onClick={() => !traces && setTraces({})}
+              >
+                Traces
+              </Button>
+            </nav>
+          )}
+          <p className="mr-auto hidden text-xs text-muted-foreground lg:block">
             Research facts with their sources. Not investment advice.
           </p>
           {account && (
@@ -60,7 +87,20 @@ export function App({ pollMs = 1500 }: { pollMs?: number }) {
       )}
       <main className="flex min-h-0 flex-1 flex-col">
         {account === null && <SignIn onSignedIn={setAccount} />}
-        {account && <Workspace key={account.id} pollMs={pollMs} />}
+        {account && (
+          // Kept while the traces show, so the Conversation on screen is not lost.
+          <div
+            hidden={!!traces}
+            className={cn("min-h-0 flex-1 flex-col", traces ? "hidden" : "flex")}
+          >
+            <Workspace
+              key={account.id}
+              pollMs={pollMs}
+              onTrace={(answerId) => setTraces({ answerId })}
+            />
+          </div>
+        )}
+        {account && traces && <Traces answerId={traces.answerId} />}
       </main>
     </div>
   );

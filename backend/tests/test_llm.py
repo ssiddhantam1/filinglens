@@ -181,3 +181,25 @@ def test_a_reply_that_is_cut_off_or_empty_is_a_failure(said, reason):
 
     with pytest.raises(ProviderError):
         list(chat("Groq", handler).stream(QUESTION))
+
+
+def test_reports_the_tokens_a_reply_used():
+    used: list[tuple[str, int, int]] = []
+    final = {"choices": [], "x_groq": {"usage": {"prompt_tokens": 22, "completion_tokens": 6}}}
+    body = (
+        f'data: {{"choices": [{{"delta": {{"content": "Hi"}}}}]}}\n\ndata: {json.dumps(final)}\n\n'
+    )
+    model = OpenAICompatibleChat(
+        "Groq",
+        "https://groq.test/v1",
+        "key",
+        "some-model",
+        max_tokens=900,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, text=body + "data: [DONE]\n\n")
+        ),
+        on_usage=lambda *usage: used.append(usage),
+    )
+
+    assert list(model.stream(QUESTION)) == ["Hi"]
+    assert used == [("some-model", 22, 6)]

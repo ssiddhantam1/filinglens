@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     secure_cookies: bool = False  # turn on when served over https
     allow_registration: bool = True
 
+    # Tracing stays on this computer. The log is a JSON line per step under data_dir/traces.
+    # An endpoint, such as http://localhost:6006/v1/traces for Phoenix, also sends each step
+    # there with what it read and wrote.
+    trace_log: bool = True
+    tracing_endpoint: str = ""
+    tracing_project: str = "filinglens"
+
     retrieval_mode: Literal["hybrid", "dense"] = "hybrid"  # dense is the Baseline
     # Scores at or above these count towards the Strength signal.
     min_dense_score: float = 0.5

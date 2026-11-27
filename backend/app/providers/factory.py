@@ -1,3 +1,5 @@
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -31,6 +33,8 @@ def groq_chat(
     task: Task = "answer",
     max_wait: float = 0,
     transport: httpx.BaseTransport | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    on_usage: Callable[[str, int, int], None] | None = None,
 ) -> ChatModel:
     return OpenAICompatibleChat(
         "Groq",
@@ -41,6 +45,8 @@ def groq_chat(
         transport=transport,
         reasoning_effort=None if task == "answer" else "low",
         max_wait=max_wait,
+        sleep=sleep,
+        on_usage=on_usage,
     )
 
 

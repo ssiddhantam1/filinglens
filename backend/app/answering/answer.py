@@ -9,10 +9,11 @@ from typing import Any, Literal, cast
 from pydantic_core import to_jsonable_python
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import tracing
 from app.answering.conversations import join_conversation
 from app.answering.graph import Agent, Draft
 from app.core.config import Settings
-from app.db.models import EvidenceRecord, Message
+from app.db.models import EvidenceRecord, Message, TraceStep
 from app.evidence import Evidence
 from app.providers.base import ProviderError
 from app.providers.factory import Providers
@@ -57,13 +58,19 @@ class Answering:
         self, question: str, user_id: uuid.UUID, conversation_id: uuid.UUID | None
     ) -> Iterator[Event]:
         state: dict[str, Any] = {}
-        for mode, item in self._agent.graph.stream(
-            {"question": question, "user_id": user_id}, stream_mode=["custom", "values"]
-        ):
-            if mode == "custom":
-                yield Event(*item)
-            else:
-                state = cast(dict[str, Any], item)
+        answer_id = uuid.uuid4()
+        with tracing.collecting(str(answer_id)) as traced:
+            for mode, item in self._agent.graph.stream(
+                {"question": question, "user_id": user_id},
+                # Names the Answer in its trace.
+                config={"run_name": "answer", "metadata": {"answer_id": str(answer_id)}},
+                stream_mode=["custom", "values"],
+            ):
+                if mode == "custom":
+                    yield Event(*item)
+                else:
+                    state = cast(dict[str, Any], item)
+            steps = traced()
         draft: Draft = state["draft"]
         evidence: list[Evidence] = state["evidence"]
         checks: dict[str, Any] = to_jsonable_python(
@@ -74,8 +81,8 @@ class Answering:
                 "skipped": state["skipped"],
             }
         )
-        answer_id, conversation_id = self._save(
-            question, draft.content, checks, evidence, user_id, conversation_id
+        conversation_id = self._save(
+            answer_id, question, draft.content, checks, evidence, steps, user_id, conversation_id
         )
         citations = [
             {"marker": n, "evidence": to_jsonable_python(asdict(evidence[n - 1]))}
@@ -96,19 +103,22 @@ class Answering:
 
     def _save(
         self,
+        answer_id: uuid.UUID,
         question: str,
         content: str,
         checks: dict[str, Any],
         evidence: list[Evidence],
+        steps: list[dict[str, Any]],
         user_id: uuid.UUID,
         conversation_id: uuid.UUID | None,
-    ) -> tuple[uuid.UUID, uuid.UUID]:
+    ) -> uuid.UUID:
         with self._sessions.begin() as session:
             conversation = join_conversation(session, conversation_id, user_id, question)
             asked = Message(
                 user_id=user_id, conversation=conversation, role="question", content=question
             )
             answer = Message(
+                id=answer_id,
                 user_id=user_id,
                 conversation=conversation,
                 role="answer",
@@ -129,4 +139,8 @@ class Answering:
                 )
                 for marker, item in enumerate(evidence, start=1)
             )
-        return answer.id, conversation.id
+            session.add_all(
+                TraceStep(user_id=user_id, message=answer, position=position, **step)
+                for position, step in enumerate(steps)
+            )
+        return conversation.id

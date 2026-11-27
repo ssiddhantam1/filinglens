@@ -1,4 +1,4 @@
-import { ArrowUp, Check, Hourglass, LoaderCircle } from "lucide-react";
+import { Activity, ArrowUp, Check, Hourglass, LoaderCircle } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { AnswerText } from "./AnswerText";
@@ -19,6 +19,7 @@ type Exchange = {
   checks?: Checks;
   finished: boolean;
   error?: string;
+  answerId?: string; // once saved
 };
 
 /** One Citation of one Exchange. */
@@ -29,11 +30,13 @@ export function Chat({
   suggestions = [],
   onAnswered,
   onGone,
+  onTrace,
 }: {
   conversationId?: string;
   suggestions?: string[];
   onAnswered: (conversationId: string) => void;
   onGone: () => void; // the Conversation no longer exists
+  onTrace: (answerId: string) => void;
 }) {
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [question, setQuestion] = useState("");
@@ -56,7 +59,8 @@ export function Chat({
     readConversation(opened).then(
       (answers) => {
         setExchanges(
-          answers.map(({ question, content, citations, ...checks }) => ({
+          answers.map(({ id, question, content, citations, ...checks }) => ({
+            answerId: id,
             question,
             answer: content,
             citations,
@@ -92,7 +96,8 @@ export function Chat({
         } else if (event.type === "done") {
           const { content, citations, figures, unsupported, uncited, skipped } = event;
           const checks = { figures, unsupported, uncited, skipped };
-          update(() => ({ answer: content, citations, checks, finished: true }));
+          const answerId = event.answer_id;
+          update(() => ({ answer: content, citations, checks, finished: true, answerId }));
           onAnswered(event.conversation_id);
         } else if (event.type === "error") {
           update(() => ({ error: event.message }));
@@ -164,6 +169,7 @@ export function Chat({
                 exchange={exchange}
                 open={chosen?.exchange === i ? chosen.marker : undefined}
                 onCite={(marker) => cite(i, marker)}
+                onTrace={onTrace}
                 onRetry={
                   !busy && i === exchanges.length - 1
                     ? () => void ask(exchange.question)
@@ -204,13 +210,15 @@ function Answer({
   open,
   onCite,
   onRetry,
+  onTrace,
 }: {
   exchange: Exchange;
   open?: number;
   onCite: (marker: number) => void;
   onRetry?: () => void;
+  onTrace: (answerId: string) => void;
 }) {
-  const { steps, finished, error, answer, citations, checks } = exchange;
+  const { steps, finished, error, answer, citations, checks, answerId } = exchange;
   const working = !finished && !error;
   const limited = error !== undefined && /rate.?limit/i.test(error);
 
@@ -256,7 +264,16 @@ function Answer({
           )}
         </Card>
       )}
-      {finished && answer && <CopyButton answer={answer} />}
+      {finished && answer && (
+        <div className="flex flex-wrap items-center gap-1">
+          <CopyButton answer={answer} />
+          {answerId && (
+            <Button variant="ghost" size="sm" onClick={() => onTrace(answerId)}>
+              <Activity aria-hidden /> View trace
+            </Button>
+          )}
+        </div>
+      )}
       {error &&
         (limited ? (
           <div

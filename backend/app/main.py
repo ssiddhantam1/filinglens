@@ -5,11 +5,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
+from app import tracing
 from app.accounts.accounts import Accounts
 from app.accounts.sessions import SessionTokens
 from app.answering.answer import Answering
 from app.answering.conversations import Conversations
-from app.api import auth, conversations, filings, health, questions
+from app.api import auth, conversations, filings, health, questions, traces
 from app.core.config import Settings
 from app.db.session import make_session_factory
 from app.ingestion.docling_parser import DoclingParser
@@ -39,6 +40,11 @@ def create_app(
     settings = settings or Settings()
     app = FastAPI(title="FilingLens", lifespan=lifespan)
     app.state.settings = settings
+    tracing.setup(
+        settings.data_dir / "traces" / "trace.jsonl" if settings.trace_log else None,
+        settings.tracing_endpoint,
+        settings.tracing_project,
+    )
     app.state.sessions = make_session_factory(settings)
     app.state.accounts = Accounts(app.state.sessions)
     app.state.session_tokens = SessionTokens(settings)
@@ -62,4 +68,5 @@ def create_app(
     app.include_router(filings.router)
     app.include_router(questions.router)
     app.include_router(conversations.router)
+    app.include_router(traces.router)
     return app

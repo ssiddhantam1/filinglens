@@ -7,7 +7,10 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import httpx
+from openinference.semconv.trace import MessageAttributes, SpanAttributes
+from opentelemetry.trace import Span
 
+from app import tracing
 from app.providers.base import BUSY, RATE_LIMITED, ChatMessage, ChatModel, ProviderError
 
 log = logging.getLogger(__name__)
@@ -25,11 +28,14 @@ class OpenAICompatibleChat:
         reasoning_effort: str | None = None,
         max_wait: float = 0,  # seconds it may wait out a rate limit, once
         sleep: Callable[[float], None] = time.sleep,
+        # Told the model, prompt tokens and reply tokens of each reply that says.
+        on_usage: Callable[[str, int, int], None] | None = None,
     ) -> None:
         self._name, self._api_key = name, api_key
         self._model, self._max_tokens = model, max_tokens
         self._reasoning_effort = reasoning_effort
         self._max_wait, self._sleep = max_wait, sleep
+        self._on_usage = on_usage
         self._client = httpx.Client(base_url=base_url, transport=transport, timeout=60)
 
     def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
@@ -42,6 +48,44 @@ class OpenAICompatibleChat:
             yield from self._stream(messages)
 
     def _stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
+        span = tracing.start(f"chat {self._model}", "LLM", self._described(messages))
+        said: list[str] = []
+        try:
+            for piece in self._request(messages, span):
+                said.append(piece)
+                yield piece
+        except Exception as error:
+            tracing.failed(span, error)
+            raise
+        finally:
+            span.set_attribute(SpanAttributes.OUTPUT_VALUE, "".join(said))
+            span.end()
+
+    def _described(self, messages: Sequence[ChatMessage]) -> dict[str, Any]:
+        described: dict[str, Any] = {
+            SpanAttributes.LLM_MODEL_NAME: self._model,
+            SpanAttributes.LLM_PROVIDER: self._name.lower(),
+        }
+        for number, message in enumerate(messages):
+            prefix = f"{SpanAttributes.LLM_INPUT_MESSAGES}.{number}."
+            described[prefix + MessageAttributes.MESSAGE_ROLE] = message["role"]
+            described[prefix + MessageAttributes.MESSAGE_CONTENT] = message["content"]
+        return described
+
+    def _used(self, event: dict[str, Any], span: Span) -> None:
+        # OpenAI's place for it, or Groq's.
+        usage = event.get("usage") or (event.get("x_groq") or {}).get("usage")
+        if not usage:
+            return
+        prompt = int(usage.get("prompt_tokens") or 0)
+        completion = int(usage.get("completion_tokens") or 0)
+        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_PROMPT, prompt)
+        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_COMPLETION, completion)
+        span.set_attribute(SpanAttributes.LLM_TOKEN_COUNT_TOTAL, prompt + completion)
+        if self._on_usage:
+            self._on_usage(self._model, prompt, completion)
+
+    def _request(self, messages: Sequence[ChatMessage], span: Span) -> Iterator[str]:
         if not self._api_key:
             raise ProviderError(f"No {self._name} API key is set in .env.")
         body: dict[str, Any] = {
@@ -78,6 +122,7 @@ class OpenAICompatibleChat:
                     event = json.loads(data)
                     if "error" in event:
                         raise ProviderError(f"{self._name} failed while replying.")
+                    self._used(event, span)
                     for choice in event.get("choices", []):
                         if piece := choice.get("delta", {}).get("content"):
                             said = True

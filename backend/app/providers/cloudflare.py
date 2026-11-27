@@ -5,7 +5,9 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import httpx
+from openinference.semconv.trace import SpanAttributes
 
+from app import tracing
 from app.providers.base import BUSY, RATE_LIMITED, BudgetExhausted, ProviderError
 from app.providers.budget import DailyBudget
 
@@ -53,6 +55,11 @@ class CloudflareAI:
         return [scores.get(index, 0.0) for index in range(len(texts))]
 
     def _run(self, model: str, body: dict[str, Any], characters: int) -> dict[str, Any]:
+        name, kind = ("rerank", "RERANKER") if model == RERANK_MODEL else ("embed", "EMBEDDING")
+        with tracing.step(name, kind, {SpanAttributes.LLM_MODEL_NAME: model}):
+            return self._call(model, body, characters)
+
+    def _call(self, model: str, body: dict[str, Any], characters: int) -> dict[str, Any]:
         if not (self._account_id and self._api_token):
             raise ProviderError("Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in .env.")
         self._budget.spend(characters / 4 * NEURONS_PER_MILLION[model] / 1_000_000)

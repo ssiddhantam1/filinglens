@@ -1,19 +1,19 @@
-"""Compares ways of answering the Eval questions. Calls real Providers.
+"""Scores each way of answering on the Eval questions. Calls real Providers.
 
 - dense: the Baseline, meaning-based Retrieval alone
 - hybrid: hybrid Retrieval, then an Answer (the plain path)
 - agent: the agent over hybrid Retrieval
 
-Run from `backend/`: `uv run python -m evals.run [--modes hybrid agent]`
+Run `make eval` from the repository root, which also starts Phoenix for the traces.
 """
 
 import argparse
-import json
-import re
+import hashlib
+import subprocess
 import sys
-import time
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from collections.abc import Mapping
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -22,98 +22,48 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, make_url, text
 
+from app import tracing
 from app.api.users import current_user
 from app.core.config import REPO_ROOT, Settings
 from app.db.models import DEFAULT_USER_ID
 from app.db.session import make_session_factory
-from app.evidence import FilingLocation
 from app.main import create_app
 from app.providers.base import ProviderError
-from app.providers.factory import groq_chat, real_providers
+from app.providers.cloudflare import EMBED_MODEL, RERANK_MODEL
+from app.providers.factory import Providers, groq_chat, real_providers
+from app.providers.llm import OpenAICompatibleChat
+from evals.cache import RunStore, digest
+from evals.questions import QUESTIONS, load
+from evals.report import REPORTS, Run, save, summarise
+from evals.runner import Meter, Paused, Runner
+from evals.scoring import filing_name
 
 HERE = Path(__file__).parent
 DATASET = "https://huggingface.co/datasets/G4KMU/t2-ragbench/resolve/main/data/FinQA"
-TOLERANCE = 0.01  # allows the usual rounding to one decimal place
-ATTEMPTS = 3  # the free per-minute limit may need waiting out
-RERANK_SKIPPED = "Reranking was skipped, so this would not measure hybrid search."
-# Parts of the agent that, silently passed over, would leave it unmeasured.
-REQUIRED = ("routing", "grading", "table", "verification", "rewrite")
+# On Groq like the others, with a free limit of its own, and writes no Answers.
+JUDGE_MODEL = "qwen/qwen3.8-27b"
+MAX_WAIT = 65  # seconds: enough to wait out a per-minute limit
 MODES: dict[str, dict[str, Any]] = {
     "dense": {"retrieval_mode": "dense", "agent": False},
     "hybrid": {"retrieval_mode": "hybrid", "agent": False},
     "agent": {"retrieval_mode": "hybrid", "agent": True},
 }
-
-
-@dataclass(frozen=True)
-class EvalQuestion:
-    id: str
-    question: str
-    source: str  # the page that answers it, or "" when no Filing does
-    answers: list[float]  # every accepted way of writing the value
-
-
-@dataclass(frozen=True)
-class Result:
-    id: str
-    hit: bool | None
-    correct: bool | None
-    answer: str = ""
-    routes: tuple[str, ...] = ()
-    skipped: tuple[str, ...] = ()
-    figures: tuple[dict[str, Any], ...] = ()
-
-
-@dataclass(frozen=True)
-class Scorecard:
-    results: list[Result]
-
-    @property
-    def hit_rate(self) -> float | None:
-        marked = [r.hit for r in self.results if r.hit is not None]
-        return sum(marked) / len(marked) if marked else None
-
-    @property
-    def correct_rate(self) -> float | None:
-        marked = [r.correct for r in self.results if r.correct is not None]
-        return sum(marked) / len(marked) if marked else None
-
-
-def filing_name(source: str) -> str:
-    return "-".join(Path(source).parts[-3:])  # ETR-2008-page_1.pdf
-
-
-def is_correct(answer: str, accepted: Sequence[float], question: str = "") -> bool:
-    """Whether the Answer states an accepted value that the Question did not already give."""
-    given = set(_numbers(question))
-    stated = [n for n in _numbers(re.sub(r"\[\d+\]", " ", answer)) if n not in given]
-    return any(abs(n - a) <= TOLERANCE * abs(a) for n in stated for a in accepted)
-
-
-def _numbers(text: str) -> list[float]:
-    text = text.replace("−", "-").replace(",", "")
-    text = re.sub(r"\(\$?(\d+(?:\.\d+)?)\)", r"-\1", text)  # (7.4) means -7.4
-    return [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
-
-
-def save_results(path: Path, results: Mapping[str, Sequence[Result]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    plain = {mode: [asdict(r) for r in found] for mode, found in results.items()}
-    path.write_text(json.dumps(plain, indent=2))
-
-
-def load_results(path: Path) -> dict[str, list[Result]]:
-    if not path.is_file():
-        return {}
-    saved = json.loads(path.read_text())
-    return {mode: [_result(fields) for fields in found] for mode, found in saved.items()}
-
-
-def _result(fields: dict[str, Any]) -> Result:
-    # JSON turns tuples into lists.
-    values: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in fields.items()}
-    return Result(**values)
+# The settings that shape an Answer. Changing one starts a run of its own.
+SHAPING = (
+    "retrieval_k",
+    "max_prompt_tokens",
+    "max_answer_tokens",
+    "max_small_tokens",
+    "min_dense_score",
+    "min_rerank_score",
+    "grading",
+    "verification",
+    "table_query",
+    "web_search",
+    "web_results",
+)
 
 
 def ingest(app: FastAPI, pages: Mapping[str, Path]) -> None:
@@ -137,65 +87,7 @@ def _upload(client: TestClient, pages: Mapping[str, Path]) -> None:
         print(f"ingested {filing_name(source)}", file=sys.stderr)
 
 
-def evaluate(
-    app: FastAPI, questions: Sequence[EvalQuestion], answer: bool = True, pause: float = 0
-) -> Scorecard:
-    settings: Settings = app.state.settings
-    results = []
-    for number, question in enumerate(questions):
-        found = app.state.retrieval.retrieve(
-            question.question, DEFAULT_USER_ID, settings.retrieval_k
-        )
-        hybrid = settings.retrieval_mode == "hybrid"
-        if hybrid and not found.strength.reranked:
-            raise ProviderError(RERANK_SKIPPED)
-        wanted = filing_name(question.source)
-        result = Result(
-            question.id,
-            hit=any(
-                isinstance(e.location, FilingLocation) and e.location.filing_name == wanted
-                for e in found.evidence
-            )
-            if question.source
-            else None,
-            correct=None,
-        )
-        if answer:
-            if number:
-                time.sleep(pause)
-            done = _answer(app, question.question, pause)
-            if hybrid and "filings" in done["routes"] and not done["reranked"]:
-                raise ProviderError(RERANK_SKIPPED)
-            content = done["content"]
-            correct = is_correct(content, question.answers, question.question)
-            result = replace(
-                result,
-                correct=correct,
-                answer=content,
-                routes=tuple(done["routes"]),
-                skipped=tuple(done["skipped"]),
-                figures=tuple(done["figures"]),
-            )
-        results.append(result)
-    return Scorecard(results)
-
-
-def _answer(app: FastAPI, question: str, pause: float) -> dict[str, Any]:
-    message = ""
-    for attempt in range(ATTEMPTS):
-        if attempt:
-            time.sleep(pause * 2)
-        last = list(app.state.answering.answer(question, DEFAULT_USER_ID))[-1]
-        if last.type != "done":
-            message = last.data["message"]
-        elif missed := [name for name in last.data["skipped"] if name in REQUIRED]:
-            message = f"The agent passed over {', '.join(missed)}."
-        else:
-            return last.data
-    raise ProviderError(message)
-
-
-def download(sources: Sequence[str], folder: Path) -> dict[str, Path]:
+def download(sources: list[str], folder: Path) -> dict[str, Path]:
     pages = {}
     with httpx.Client(follow_redirects=True, timeout=60) as client:
         for source in sources:
@@ -209,19 +101,76 @@ def download(sources: Sequence[str], folder: Path) -> dict[str, Path]:
     return pages
 
 
+def _git(*arguments: str) -> str:
+    done = subprocess.run(
+        ["git", *arguments], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
+def code_version() -> tuple[str, str]:
+    """The commit, and a digest of the app's code as it is on disk.
+
+    The digest ignores commits and the evals, so neither discards saved Answers.
+    """
+    # A scorecard saved by an earlier run is not a change to what was scored.
+    paths = ("backend", "sample", ":!backend/evals/reports")
+    dirty = bool(_git("status", "--porcelain", "--", *paths))
+    commit = _git("rev-parse", "--short", "HEAD") + ("+changes" if dirty else "")
+    listed = _git("ls-files", "--cached", "--others", "--exclude-standard", "--", "backend/app")
+    held = [
+        (name, hashlib.sha256((REPO_ROOT / name).read_bytes()).hexdigest())
+        for name in sorted(listed.splitlines())
+        if (REPO_ROOT / name).is_file()
+    ]
+    return commit, digest(held)
+
+
+def _create_database(url: str) -> None:
+    target = make_url(url)
+    server = create_engine(target.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with server.connect() as connection:
+        held = connection.execute(
+            text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": target.database}
+        )
+        if not held.first():
+            quoted = server.dialect.identifier_preparer.quote(str(target.database))
+            connection.execute(text(f"CREATE DATABASE {quoted}"))
+    server.dispose()
+    migrations = Config(str(HERE.parent / "alembic.ini"))
+    migrations.set_main_option("sqlalchemy.url", url)
+    migrations.set_main_option("script_location", str(HERE.parent / "app/db/migrations"))
+    command.upgrade(migrations, "head")
+
+
+def _require_phoenix(endpoint: str) -> None:
+    try:
+        if not endpoint:
+            raise httpx.ConnectError("no endpoint")
+        httpx.get(endpoint.removesuffix("/v1/traces"), timeout=5).raise_for_status()
+    except httpx.HTTPError:
+        sys.exit("Eval runs are traced in Phoenix, which is not running. Use `make eval`.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--retrieval-only", action="store_true", help="no chat model calls")
-    parser.add_argument("--pause", type=float, default=60, help="seconds between Answers")
-    parser.add_argument("--modes", nargs="+", choices=MODES, default=["hybrid", "agent"])
-    parser.add_argument("--questions", type=Path, default=HERE / "questions.jsonl")
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
+    parser.add_argument("--only", nargs="+", metavar="ID", help="ask only these Questions")
+    parser.add_argument("--questions", type=Path, default=QUESTIONS)
+    parser.add_argument("--pause", type=float, default=20, help="seconds between Answers")
     parser.add_argument("--no-web", action="store_true", help="the agent without Web search")
     parser.add_argument("--model", help="the Groq model that writes Answers and queries")
+    parser.add_argument("--judge-model", default=JUDGE_MODEL)
+    parser.add_argument("--report-only", action="store_true", help="no model calls")
     parser.add_argument(
-        "--resume", action="store_true", help="keep the results saved by an earlier, stopped run"
+        "--database-url", default="postgresql+psycopg://localhost/filinglens_scores"
     )
-    parser.add_argument("--database-url", default="postgresql+psycopg://localhost/filinglens_eval")
     arguments = parser.parse_args()
+
+    questions = load(arguments.questions)
+    if unknown := set(arguments.only or []) - {q.id for q in questions}:
+        sys.exit(f"No such Question: {', '.join(sorted(unknown))}")
+    chosen = [q for q in questions if not arguments.only or q.id in arguments.only]
 
     folder = REPO_ROOT / "data" / "eval"
     settings = Settings()
@@ -229,64 +178,88 @@ def main() -> None:
         "database_url": arguments.database_url,
         "data_dir": folder,
         "sec_database_path": settings.sec_database,
+        "tracing_project": "filinglens-eval",
     }
     if arguments.no_web:
         update["web_search"] = False
     if arguments.model:
         update["groq_model"] = arguments.model
     base = settings.model_copy(update=update)
-    migrations = Config(str(HERE.parent / "alembic.ini"))
-    migrations.set_main_option("sqlalchemy.url", base.database_url)
-    migrations.set_main_option("script_location", str(HERE.parent / "app/db/migrations"))
-    command.upgrade(migrations, "head")
 
-    questions = [
-        EvalQuestion(**json.loads(line)) for line in arguments.questions.read_text().splitlines()
-    ]
-    pages = download((HERE / "corpus.txt").read_text().split(), folder / "pages")
-
-    sessions = make_session_factory(base)
-    providers = real_providers(base, sessions)
-    # Groq alone, waiting out its per-minute limit, so runs are comparable.
-    providers = replace(
-        providers,
-        chat=groq_chat(base, max_wait=65),
-        sql_chat=groq_chat(base, "sql", max_wait=65),
-        small_chat=groq_chat(base, "small", max_wait=65),
+    corpus = (HERE / "corpus.txt").read_text().split()
+    if not base.sec_database.is_file():
+        sys.exit("Load the SEC data first (see backend/evals/README.md): sec_data needs it.")
+    models = {
+        "answers": base.groq_model,
+        "routing, grading and checks": base.groq_small_model,
+        "judge": arguments.judge_model,
+        "embeddings": EMBED_MODEL,
+        "reranking": RERANK_MODEL,
+    }
+    commit, code = code_version()
+    fingerprint = digest(
+        code,
+        {key: value for key, value in models.items() if key != "judge"},
+        {name: getattr(base, name) for name in SHAPING},
+        corpus,
+        hashlib.sha256((REPO_ROOT / "backend" / "uv.lock").read_bytes()).hexdigest(),
+        base.sec_database.stat().st_size,
     )
+    store = RunStore(folder / "runs" / fingerprint, arguments.judge_model)
+    run = Run(date.today(), commit, fingerprint, models)
+    unfinished: dict[tuple[str, str], str] = {}
+    paused = ""
 
-    name = "-".join(
-        ["last-run", arguments.questions.stem, *(base.groq_model.split("/")[-1:])]
-        + (["no-web"] if arguments.no_web else [])
+    if not arguments.report_only:
+        if not base.groq_api_key.get_secret_value():
+            sys.exit("Set GROQ_API_KEY in .env.")
+        _require_phoenix(base.tracing_endpoint)
+        _create_database(base.database_url)
+        meter = Meter()
+        providers = _providers(base, meter)
+        apps = {
+            mode: create_app(base.model_copy(update=MODES[mode]), providers=providers)
+            for mode in arguments.modes
+        }
+        ingest(next(iter(apps.values())), download(corpus, folder / "pages"))
+        judge_chat = OpenAICompatibleChat(
+            "Groq",
+            base.groq_base_url,
+            base.groq_api_key.get_secret_value(),
+            arguments.judge_model,
+            max_tokens=2000,
+            reasoning_effort="none",
+            max_wait=MAX_WAIT,
+        )
+        runner = Runner(apps, store, judge_chat, meter, pause=arguments.pause)
+        try:
+            unfinished = runner.run(chosen)
+        except Paused as stopped:
+            unfinished, paused = stopped.unfinished, str(stopped)
+        finally:
+            tracing.flush()
+
+    records = store.load(questions)
+    summary = summarise(run, questions, arguments.modes, records, unfinished)
+    page = save(REPORTS, summary, questions, records)
+    for mode, totals in summary["modes"].items():
+        correct = "-" if totals["correct"] is None else f"{totals['correct']:.0%}"
+        print(f"{mode:8} finished {totals['finished']}/{len(questions)}  correct {correct}")
+    print(f"Scorecard: {page}")
+    if paused:
+        sys.exit(f"Paused: {paused}\nRun `make eval` again later to carry on.")
+
+
+def _providers(settings: Settings, meter: Meter) -> Providers:
+    """Groq alone for every chat model, with no fallback, so no run mixes models."""
+
+    def chat(task: Any) -> Any:
+        return groq_chat(settings, task, max_wait=MAX_WAIT, sleep=meter.sleep, on_usage=meter.add)
+
+    providers = real_providers(settings, make_session_factory(settings))
+    return meter.watch(
+        replace(providers, chat=chat("answer"), sql_chat=chat("sql"), small_chat=chat("small"))
     )
-    output = folder / f"{name}.json"
-    saved = load_results(output) if arguments.resume else {}
-    scores: dict[str, Scorecard] = {}
-    for mode in arguments.modes:
-        app = create_app(base.model_copy(update=MODES[mode]), providers=providers)
-        ingest(app, pages)
-        done = saved.setdefault(mode, [])
-        for question in questions:
-            if any(result.id == question.id for result in done):
-                continue
-            if not arguments.retrieval_only and done:
-                time.sleep(arguments.pause)
-            card = evaluate(app, [question], not arguments.retrieval_only, arguments.pause)
-            done += card.results
-            save_results(output, saved)  # after each, so a stopped run can be resumed
-            print(f"{mode} {question.id} correct={card.results[0].correct}", file=sys.stderr)
-        scores[mode] = Scorecard(done)
-
-    print(f"{'mode':8} {'hit rate':>8} {'correct':>8}")
-    for mode, card in scores.items():
-        print(_row(mode, card))
-    print(f"Per-question results: {output}")
-
-
-def _row(mode: str, card: Scorecard) -> str:
-    hits = "-" if card.hit_rate is None else f"{card.hit_rate:.0%}"
-    correct = "-" if card.correct_rate is None else f"{card.correct_rate:.0%}"
-    return f"{mode:8} {hits:>8} {correct:>8}"
 
 
 if __name__ == "__main__":
