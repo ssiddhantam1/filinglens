@@ -2,6 +2,8 @@
 
 A research assistant over public-company filings, with every claim traced to its source.
 
+![FilingLens opening the page a figure came from](docs/demo.gif)
+
 ## Quick start with Docker
 
 Needs Docker with the Compose and Buildx plugins. On a Mac without Docker Desktop: `brew install colima docker docker-compose docker-buildx`, follow Homebrew's note about `cliPluginsExtraDirs`, then run `colima start`.

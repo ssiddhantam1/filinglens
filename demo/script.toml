@@ -23,18 +23,26 @@ already = [
 ]
 
 [[scene]]
-id = "hook"
+id = "problem"
 say = [
-    ["start", "This is FilingLens. Ask about company filings, and every claim comes with its source."],
-    ["figure", "Figures are checked against the evidence."],
-    ["citation", "One click opens the exact page."],
+    ["start", "Annual reports run to hundreds of pages."],
+    ["buried", "The number you need is buried in a table."],
+    ["chatbot", "And a chatbot can state one with confidence that you cannot check."],
+]
+
+[[scene]]
+id = "front"
+say = [
+    ["start", "FilingLens is a research assistant for company filings."],
+    ["answers", "It answers your question, cites the page, and checks the figures."],
+    ["tagline", "Every number, traced to its source."],
 ]
 
 [[scene]]
 id = "upload"
 say = [
-    ["start", "Upload an annual report as a PDF."],
-    ["ready", "It's parsed, split into chunks, and indexed for meaning and keyword search."],
+    ["start", "Start by uploading an annual report as a PDF."],
+    ["ready", "Once it is read, you can ask about it."],
     ["chunks", "The Chunks tab shows what the system reads, with tables kept with their headings."],
 ]
 
@@ -44,7 +52,7 @@ say = [
     ["start", "Now a question that needs arithmetic."],
     ["asked", "The agent works in the open: it picks sources, searches, grades the evidence, writes, and checks its figures."],
     ["answer", "Verified figures match the cited page. Calculated ones are derived from them."],
-    ["citation", "Each citation opens its page."],
+    ["citation", "And one click opens the exact page."],
 ]
 
 [[scene]]
@@ -71,21 +79,24 @@ say = [
 ]
 
 [[scene]]
-id = "scorecard"
-# {names} are filled from the newest complete scorecard in backend/evals/reports.
+id = "how"
 say = [
-    ["start", "Quality is measured on {questions} eval questions, including some with no answer."],
-    ["table", "On {compared} of them, the agent got {agent_correct} percent right, against {hybrid_correct} for hybrid retrieval alone."],
+    ["start", "Docling parses each upload. Cloudflare embeds it into ChromaDB, with the text in Postgres."],
+    ["route", "A LangGraph agent routes each question to your filings, SEC data in DuckDB, or the web."],
+    ["grade", "It grades the evidence, and looks again if needed."],
+    ["write", "Groq writes the answer, with fallbacks to OpenRouter and Gemini."],
+    ["check", "Then every figure is checked."],
 ]
-draft_say = [["start", "The evaluation scorecard appears here once the evaluation run has finished."]]
 
 [[scene]]
-id = "architecture"
+id = "end"
 say = [
-    ["start", "Under the hood: React, FastAPI, a LangGraph agent, Postgres, Chroma, DuckDB, and free model providers with fallback."],
-    ["close", "One command starts it all. That's FilingLens."],
+    ["start", "That's FilingLens. One command starts it all."],
 ]
 
+[video]
+speed = 1.25  # the finished video, narration included, plays this much faster
+
 [gif]
-scene = "hook"  # its last seconds: the verified figure, the click and the page
+scene = "filing"  # its last seconds: the cited page opening
 seconds = 10

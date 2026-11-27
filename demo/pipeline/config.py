@@ -8,7 +8,6 @@ DEMO = Path(__file__).parents[1]
 REPO = DEMO.parent
 BUILD = DEMO / "build"
 SCENES = BUILD / "scenes"
-REPORTS = REPO / "backend" / "evals" / "reports"
 
 APP = os.environ.get("DEMO_APP_URL", "http://localhost:8080")
 

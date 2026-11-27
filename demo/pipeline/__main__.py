@@ -6,12 +6,11 @@ import os
 import shutil
 import subprocess
 
-from pipeline import app
-from pipeline.config import REPORTS, SCENES, script
+from pipeline import app, voice
+from pipeline.config import SCENES, script
 from pipeline.edit import edit
 from pipeline.record import record
 from pipeline.scenes import SCENES as ACTIONS
-from pipeline.scorecard import latest_report
 
 
 def main() -> None:
@@ -24,7 +23,7 @@ def main() -> None:
     )
     parser.add_argument("--edit-only", action="store_true", help="record nothing; edit again")
     parser.add_argument(
-        "--draft", action="store_true", help="allow a video without a finished Eval scorecard"
+        "--draft", action="store_true", help="allow a missing scene, or a weak Answer"
     )
     options = parser.parse_args()
     # A Mac that dozes off stretches a recording to hours.
@@ -39,12 +38,6 @@ def main() -> None:
 
 def _record(options: argparse.Namespace) -> None:
     app.check_running()
-    report = latest_report(REPORTS)
-    if report is None and not options.draft:
-        raise SystemExit(
-            "There is no complete Eval scorecard in backend/evals/reports yet. Finish `make eval`, "
-            "or make a draft with ARGS=--draft."
-        )
     if subprocess.run(["pgrep", "-f", "evals.run"], capture_output=True).returncode == 0:
         print("Note: an Eval run is using the same free model limit right now.")
 
@@ -56,10 +49,14 @@ def _record(options: argparse.Namespace) -> None:
     else:
         shutil.rmtree(SCENES, ignore_errors=True)  # only this pipeline's recordings
         names, account = list(ACTIONS), app.new_account()
+    # Before any Question is asked: slides keep time with the narration, and a voice that
+    # cannot be made should stop the run early.
+    lines = [line for scene in script()["scene"] for _, line in scene["say"]]
+    _, audio = voice.narrator([s for line in lines for s in voice.sentences(line)])
     if "upload" in names:
         app.load_filings(account, script()["upload"]["already"])
     try:
-        asyncio.run(record(names, account, report, options.draft))
+        asyncio.run(record(names, account, audio, options.draft))
     except Exception as error:
         raise SystemExit(
             f"Recording stopped: {error}\nFix the cause, then run: make demo-video ARGS=--resume"

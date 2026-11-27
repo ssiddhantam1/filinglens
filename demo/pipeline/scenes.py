@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 from playwright.async_api import Locator, Page, expect
 
+from pipeline.app import SHOWN_AS
 from pipeline.capture import Recording
 from pipeline.config import APP, DEMO, REPO
-from pipeline.scorecard import Report
 from pipeline.stage import Stage
 
 ANSWER_MINUTES = 4
@@ -20,7 +20,8 @@ class Take:
     stage: Stage
     rec: Recording
     script: dict
-    report: Report | None
+    seconds: dict[str, float]  # how long the narration at each mark takes
+    account: dict[str, str]
     draft: bool = False
 
     @property
@@ -81,36 +82,67 @@ def _says(text: str, *wanted: str) -> None:
         raise RuntimeError(f"The Answer does not say {wanted[0]}. It says: {text[:400]}")
 
 
-async def hook(take: Take) -> None:
-    """The opening, replayed from the saved Conversation of the filing scene."""
+async def _slide(take: Take, name: str) -> None:
+    """An animated slide that moves on as each line of narration ends."""
+    page, rec = take.page, take.rec
+    await page.goto((DEMO / "slides" / f"{name}.html").as_uri())
+    await page.add_style_tag(content="#demo-cursor{display:none}")
+    await rec.start()
+    for mark, seconds in take.seconds.items():
+        if mark != "start":
+            rec.mark(mark)
+        await page.evaluate("([m, s]) => window.play?.(m, s)", [mark, seconds])
+        await take.stage.pause(seconds + 0.5)
+    await take.stage.pause(0.6)
+    await rec.stop()
+
+
+async def problem(take: Take) -> None:
+    await _slide(take, "problem")
+
+
+async def how(take: Take) -> None:
+    await _slide(take, "how")
+
+
+async def end(take: Take) -> None:
+    await _slide(take, "end")
+
+
+async def front(take: Take) -> None:
+    """The app's front page, then signing in to the demo account."""
     page, stage, rec = take.page, take.stage, take.rec
-    await _open_app(take)
-    question = take.script["questions"]["filing"]
-    await (
-        page.get_by_role("navigation", name="Conversations")
-        .get_by_title(re.compile(re.escape(question[:40])))
-        .first.click()
-    )
-    answer = take.last_answer
-    verified = answer.locator('mark[data-status="verified"]')
-    await expect(verified.first).to_be_visible()
-    await answer.evaluate("e => e.scrollIntoView({block: 'center'})")
-    panel = page.get_by_role("complementary", name=re.compile("^Evidence"))
-    await panel.get_by_role("button", name="Close evidence").click()  # so the click opens it
+
+    async def as_the_demo_account(route) -> None:
+        # The address typed on camera stands for the demo account's real one.
+        response = await route.fetch(post_data=take.account)
+        body = await response.json()
+        if response.ok:
+            body["email"] = SHOWN_AS
+        await route.fulfill(response=response, json=body)
+
+    await page.route("**/api/auth/login", as_the_demo_account)
+    await page.goto(APP)
+    headline = page.get_by_text("Every number, traced to its source.")
+    await expect(headline).to_be_visible()
     await page.wait_for_timeout(600)
     await rec.start()
-    await stage.pause(1.5)
-    await stage.zoom(answer, 1.35)
-    await stage.pause(1.2)
-    rec.mark("figure")
-    await stage.move(verified.first)
-    await stage.highlight(verified.first, seconds=2.2)
+    await stage.pause(take.seconds["start"])
+    rec.mark("answers")
+    promises = page.get_by_role("listitem")
+    await stage.zoom(promises.nth(1), 1.14)
+    for number in range(await promises.count()):
+        await stage.clear()
+        await stage.highlight(promises.nth(number), seconds=take.seconds["answers"] / 3 - 0.2)
+    rec.mark("tagline")
+    await stage.zoom(headline, 1.14)
+    await stage.highlight(headline, seconds=take.seconds["tagline"])
     await stage.unzoom()
-    rec.mark("citation")
-    await stage.click(answer.get_by_role("button", name=re.compile(r"^Citation \d")).first)
-    await stage.pause(1.6)  # the PDF page
-    await stage.zoom(panel.locator("iframe"), 1.4)
-    await stage.pause(2.5)
+    await stage.type(page.get_by_label("Email"), SHOWN_AS)
+    await stage.type(page.get_by_label("Password"), "demo-password")
+    await stage.click(page.get_by_role("button", name="Sign in", exact=True))
+    await expect(page.get_by_role("button", name="New conversation")).to_be_visible()
+    await stage.pause(1.0)
     await rec.stop()
 
 
@@ -260,47 +292,15 @@ async def traces(take: Take) -> None:
     await rec.stop()
 
 
-async def scorecard(take: Take) -> None:
-    page, stage, rec = take.page, take.stage, take.rec
-    shown = take.report.page if take.report else DEMO / "slides" / "no-scorecard.html"
-    await page.goto(shown.as_uri())
-    await _no_cursor(take)
-    if take.report:
-        rec.notes["report"] = take.report.page.name
-        await page.add_style_tag(content="body{background:#fff}")
-    await rec.start()
-    await stage.pause(3.0)
-    if take.report:
-        table = page.locator("table").first
-        rec.mark("table")
-        await stage.zoom(table, 1.14)  # any larger cuts off a column
-        await stage.highlight(table.locator("tr").nth(1), seconds=4.0)
-        await stage.unzoom()
-        await page.mouse.wheel(0, 500)
-        await stage.pause(1.5)
-    await rec.stop()
-
-
-async def architecture(take: Take) -> None:
-    page, stage, rec = take.page, take.stage, take.rec
-    await page.goto((DEMO / "slides" / "architecture.html").as_uri())
-    await _no_cursor(take)
-    await rec.start()
-    await stage.pause(7.0)
-    rec.mark("close")
-    await page.evaluate("document.body.classList.add('closing')")
-    await stage.pause(4.0)
-    await rec.stop()
-
-
-# In recording order: later scenes show what earlier ones asked.
+# In recording order, which is also the order they play in: traces shows what sec asked.
 SCENES: dict[str, Callable[[Take], Awaitable[None]]] = {
+    "problem": problem,
+    "front": front,
     "upload": upload,
     "filing": filing,
     "sec": sec,
     "web": web,
     "traces": traces,
-    "scorecard": scorecard,
-    "architecture": architecture,
-    "hook": hook,
+    "how": how,
+    "end": end,
 }

@@ -9,8 +9,8 @@ from pipeline.capture import Recording
 from pipeline.config import APP, PICTURE, SCENES, VIEW, script
 from pipeline.scenes import SCENES as ACTIONS
 from pipeline.scenes import Take
-from pipeline.scorecard import Report
 from pipeline.stage import SCRIPT, Stage
+from pipeline.voice import spoken_seconds
 
 TOOLBAR = 87  # headless Chrome keeps this much of its window for itself
 
@@ -24,7 +24,7 @@ async def _rename(route: Route) -> None:
 
 
 async def record(
-    names: list[str], account: dict[str, str], report: Report | None, draft: bool = False
+    names: list[str], account: dict[str, str], audio: dict[str, bytes], draft: bool = False
 ) -> None:
     async with async_playwright() as playwright:
         # A new, empty profile: nothing of the owner's browser is used.
@@ -42,13 +42,17 @@ async def record(
                 context = await browser.new_context(no_viewport=True, locale="en-US")
                 await context.add_init_script(SCRIPT)
                 await context.route("**/api/auth/me", _rename)
-                signed_in = await context.request.post(f"{APP}/api/auth/login", data=account)
-                if not signed_in.ok:
-                    raise RuntimeError("The demo account cannot sign in. Run a full render.")
+                if name != "front":  # that scene signs in on camera
+                    signed_in = await context.request.post(f"{APP}/api/auth/login", data=account)
+                    if not signed_in.ok:
+                        raise RuntimeError("The demo account cannot sign in. Run a full render.")
                 page = await context.new_page()
                 page.set_default_timeout(30_000)
                 recording = Recording(page, SCENES / name)
-                take = Take(page, Stage(page), recording, script(), report, draft)
+                plan = script()
+                lines = next(s["say"] for s in plan["scene"] if s["id"] == name)
+                seconds = {mark: spoken_seconds(line, audio) for mark, line in lines}
+                take = Take(page, Stage(page), recording, plan, seconds, account, draft)
                 try:
                     await ACTIONS[name](take)
                 except Exception:

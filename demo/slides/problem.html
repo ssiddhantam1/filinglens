@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>The problem</title>
+  <style>
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      color: #e2e8f0;
+      font:
+        16px/1.55 -apple-system,
+        "Helvetica Neue",
+        sans-serif;
+      background: #0b1830;
+    }
+    .dark {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 20% 10%, #1e4a8c, #0b1830 70%);
+    }
+    .fade {
+      transition:
+        opacity 0.6s,
+        transform 0.6s;
+    }
+    .hide {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+    .pitch h3 {
+      position: absolute;
+      left: 100px;
+      top: 110px;
+      font:
+        600 54px Georgia,
+        serif;
+      color: #fff;
+      margin: 0;
+    }
+    .card {
+      position: absolute;
+      top: 270px;
+      width: 380px;
+      height: 240px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 18px;
+      padding: 30px;
+      box-sizing: border-box;
+    }
+    .card i {
+      font-style: normal;
+      font-size: 52px;
+    }
+    .card b {
+      display: block;
+      font-size: 27px;
+      color: #fff;
+      margin: 14px 0 8px;
+    }
+    .card span {
+      font-size: 19px;
+      color: #b6c6e0;
+    }
+    .punch {
+      position: absolute;
+      left: 100px;
+      top: 575px;
+      font:
+        600 36px Georgia,
+        serif;
+      color: #ffd277;
+    }
+  </style>
+  <body>
+    <div class="dark pitch">
+      <h3>Research you can't trust is slow research</h3>
+      <div class="card fade hide" id="pages" style="left: 100px">
+        <i>📚</i><b>Hundreds of pages</b><span>The figure you need is buried in one table.</span>
+      </div>
+      <div class="card fade hide" id="chat" style="left: 530px">
+        <i>💬</i><b>Confident answers</b><span>A chatbot can state a number with no source.</span>
+      </div>
+      <div class="card fade hide" id="hand" style="left: 960px">
+        <i>🔍</i><b>Checking by hand</b><span>You trace every figure back yourself.</span>
+      </div>
+      <div class="punch fade hide" id="punch">What if every number came with its source?</div>
+    </div>
+    <script>
+      const show = (id, after) =>
+        setTimeout(() => document.getElementById(id).classList.remove("hide"), after * 1000);
+      // Called as each line of narration starts, with how long it lasts.
+      window.play = (mark, seconds) => {
+        if (mark === "start") show("pages", 0.4);
+        if (mark === "chatbot") {
+          show("chat", seconds * 0.1);
+          show("hand", seconds * 0.55);
+          show("punch", seconds * 0.92);
+        }
+      };
+    </script>
+  </body>
+</html>

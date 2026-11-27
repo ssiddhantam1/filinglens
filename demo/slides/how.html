@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>How an answer is made</title>
+  <style>
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      color: #e2e8f0;
+      font:
+        16px/1.55 -apple-system,
+        "Helvetica Neue",
+        sans-serif;
+      background: #0b1830;
+    }
+    .dark {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 20% 10%, #1e4a8c, #0b1830 70%);
+    }
+    .fade {
+      transition:
+        opacity 0.6s,
+        transform 0.6s;
+    }
+    .hide {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+    /* graph */
+    svg text {
+      fill: #dbe4f3;
+      font-family: -apple-system, "Helvetica Neue", sans-serif;
+    }
+    .node rect {
+      fill: #13233f;
+      stroke: #33486d;
+      stroke-width: 2;
+      transition: 0.35s;
+    }
+    .node text {
+      text-anchor: middle;
+    }
+    .node .n {
+      font-size: 21px;
+      font-weight: 700;
+      fill: #fff;
+    }
+    .node .s {
+      font-size: 14.5px;
+      fill: #9fb3d6;
+    }
+    .node {
+      opacity: 0.45;
+      transition: opacity 0.35s;
+    }
+    .node.on {
+      opacity: 1;
+    }
+    .node.on rect {
+      stroke: #6ea8ff;
+      fill: #1b3a6b;
+    }
+    .node.on.web rect {
+      stroke: #b69cff;
+      fill: #352a6b;
+    }
+    .node.on.ok rect {
+      stroke: #5fd39a;
+      fill: #134a36;
+    }
+    .edge {
+      fill: none;
+      stroke: #33486d;
+      stroke-width: 2.5;
+      marker-end: url(#a);
+      transition: stroke 0.35s;
+    }
+    .edge.on {
+      stroke: #6ea8ff;
+      stroke-dasharray: 9 7;
+      animation: flow 0.6s linear infinite;
+    }
+    .edge.loop {
+      stroke-dasharray: 6 6;
+    }
+    .edge.loop.on {
+      stroke: #ffc861;
+    }
+    @keyframes flow {
+      to {
+        stroke-dashoffset: -16;
+      }
+    }
+    .lane {
+      font-size: 13px;
+      letter-spacing: 0.14em;
+      fill: #7f9ac8;
+    }
+    #againT {
+      opacity: 0;
+      transition: opacity 0.35s;
+    }
+    #againT.on {
+      opacity: 1;
+    }
+  </style>
+  <body>
+    <script>
+      const box = (id, x, y, w, h, n, s, cls = "") =>
+        `<g class="node ${cls}" id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/><text class="n" x="${x + w / 2}" y="${y + (s.length ? 31 : h / 2 + 7)}">${n}</text>${s.map((l, i) => `<text class="s" x="${x + w / 2}" y="${y + 54 + i * 19}">${l}</text>`).join("")}</g>`;
+      const edge = (id, d, cls = "") => `<path class="edge ${cls}" id="${id}" d="${d}"/>`;
+      const GRAPH = `<div class="dark"></div><svg viewBox="0 0 1440 729" style="position:absolute;inset:0">
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+<text x="60" y="52" style="font:600 32px Georgia,serif;fill:#fff">How an answer is made</text>
+<text class="lane" x="60" y="92">WHEN YOU UPLOAD</text>
+${box("pdf", 60, 108, 150, 82, "PDF", ["your filing"])}
+${box("docling", 260, 108, 190, 82, "Docling", ["text and tables"])}
+${box("chunks", 500, 108, 190, 82, "Chunks", ["tables kept whole"])}
+${box("embed", 740, 108, 240, 82, "bge-m3", ["Cloudflare embeddings"])}
+${box("store", 1030, 108, 350, 82, "ChromaDB + PostgreSQL", ["vectors · text and metadata"])}
+${edge("i1", "M210 149H256")}${edge("i2", "M450 149H496")}${edge("i3", "M690 149H736")}${edge("i4", "M980 149H1026")}
+<text class="lane" x="60" y="240">WHEN YOU ASK · LANGGRAPH AGENT</text>
+${box("q", 60, 380, 130, 86, "Question", [])}
+${box("route", 235, 372, 165, 102, "Route", ["gpt-oss-20b", "on Groq"])}
+${box("filings", 475, 262, 270, 98, "Your filings", ["meaning + BM25 search", "reranked on Cloudflare"])}
+${box("sec", 475, 376, 270, 94, "SEC data", ["model-written SQL", "checked, run on DuckDB"])}
+${box("web", 475, 486, 270, 94, "Web search", ["ddgs · public engines", "marked not verified"], "web")}
+${box("grade", 820, 372, 165, 102, "Grade", ["is the evidence", "enough?"])}
+${box("write", 1035, 372, 175, 102, "Write", ["gpt-oss-120b", "on Groq"])}
+${box("check", 1250, 372, 150, 102, "Check", ["every figure", "and claim"], "ok")}
+${box("fall", 1000, 516, 250, 82, "Fallbacks", ["OpenRouter, then Gemini"])}
+${box("answer", 1170, 262, 230, 70, "Cited answer", [], "ok")}
+${edge("e0", "M190 423H231")}
+${edge("r1", "M400 405C435 405 435 311 471 311")}${edge("r2", "M400 423H471")}${edge("r3", "M400 441C435 441 435 533 471 533")}
+${edge("g1", "M745 311C785 311 785 405 816 405")}${edge("g2", "M745 423H816")}${edge("g3", "M745 533C785 533 785 441 816 441")}
+${edge("again", "M885 372C885 222 760 232 745 285", "loop")}<text id="againT" x="880" y="260" style="font-size:15px;fill:#ffc861">not enough: look again</text>
+${edge("w1", "M985 423H1031")}${edge("c1", "M1210 423H1246")}${edge("fb", "M1122 474V512", "loop")}
+${edge("rw", "M1325 474C1325 505 1290 505 1210 460", "loop")}
+${edge("a1", "M1325 372V336")}
+<text class="lane" x="60" y="640">RUNNING ON</text>
+${box("s1", 60, 654, 200, 52, "React", [])}${box("s2", 275, 654, 200, 52, "FastAPI", [])}${box("s3", 490, 654, 260, 52, "Docker Compose", [])}${box("s4", 765, 654, 300, 52, "Traces in PostgreSQL", [])}
+</svg>`;
+      document.body.innerHTML = GRAPH;
+      // What lights up, in order, during each line of narration.
+      const LIT = {
+        start: [["pdf"], ["docling", "i1"], ["chunks", "i2"], ["embed", "i3"], ["store", "i4"]],
+        route: [["q"], ["route", "e0"], ["filings", "r1"], ["sec", "r2"], ["web", "r3"]],
+        grade: [
+          ["grade", "g1", "g2", "g3"],
+          ["again", "againT"],
+        ],
+        write: [
+          ["write", "w1"],
+          ["fall", "fb"],
+        ],
+        check: [["check", "c1"], ["rw"], ["answer", "a1", "s1", "s2", "s3", "s4"]],
+      };
+      window.play = (mark, seconds) =>
+        LIT[mark].forEach((ids, i) =>
+          setTimeout(
+            () => ids.forEach((id) => document.getElementById(id).classList.add("on")),
+            (i * seconds * 800) / LIT[mark].length,
+          ),
+        );
+    </script>
+  </body>
+</html>

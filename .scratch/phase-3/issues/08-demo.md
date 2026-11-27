@@ -12,6 +12,6 @@
 ## Comments
 
 2026-11-27: `make demo-video` (see `demo/README.md`) records, narrates and edits the demo; the shot
-list and Questions are `demo/script.toml`. All three Questions were checked in the real app and a
-draft video was made. The final render waits for a complete Eval scorecard (19 of 30 Eval questions
-so far).
+list and Questions are `demo/script.toml`. After a draft, the user asked for a pitch opening and an
+animated "how it works" in place of the Eval scorecard and architecture slide, approved a
+storyboard, and asked for 1.25x speed.

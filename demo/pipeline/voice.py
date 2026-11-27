@@ -17,7 +17,7 @@ import imageio_ffmpeg
 from pipeline.config import BUILD, setting
 
 RATE = 48_000
-SPEED = 1.07  # a little brisk, to keep the video near two and a half minutes
+GAP = 0.25  # seconds between the sentences of one narration
 VOICES = {
     "google": "en-US-Chirp3-HD-Charon",
     "edge": "en-US-AndrewNeural",
@@ -41,7 +41,6 @@ def _google(text: str, voice: str, folder: Path) -> bytes:
             "audioConfig": {
                 "audioEncoding": "LINEAR16",
                 "sampleRateHertz": RATE,
-                "speakingRate": SPEED,
             },
         },
         timeout=60,
@@ -58,15 +57,13 @@ def _edge(text: str, voice: str, folder: Path) -> bytes:
     import edge_tts
 
     path = folder / "voice.mp3"
-    faster = f"+{round((SPEED - 1) * 100)}%"
-    asyncio.run(edge_tts.Communicate(text, voice, rate=faster).save(str(path)))
+    asyncio.run(edge_tts.Communicate(text, voice).save(str(path)))
     return _decoded(path)
 
 
 def _say(text: str, voice: str, folder: Path) -> bytes:
     path = folder / "voice.aiff"
-    words = str(round(175 * SPEED))
-    subprocess.run(["say", "-v", voice, "-r", words, "-o", str(path), text], check=True)
+    subprocess.run(["say", "-v", voice, "-o", str(path), text], check=True)
     return _decoded(path)
 
 
@@ -98,7 +95,7 @@ def narrator(sentences: list[str]) -> tuple[str, dict[str, bytes]]:
 
 def _spoken(engine: str, sentence: str) -> bytes:
     voice = setting("DEMO_VOICE_NAME") or VOICES[engine]
-    digest = hashlib.sha256(f"{engine}|{voice}|{SPEED}|{sentence}".encode()).hexdigest()[:24]
+    digest = hashlib.sha256(f"{engine}|{voice}|{sentence}".encode()).hexdigest()[:24]
     kept = BUILD / "voice" / f"{digest}.pcm"
     if not kept.is_file():
         with tempfile.TemporaryDirectory() as folder:
@@ -108,3 +105,18 @@ def _spoken(engine: str, sentence: str) -> bytes:
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_bytes(samples)
     return kept.read_bytes()
+
+
+def sentences(line: str) -> list[str]:
+    parts = line.replace("? ", "?\n").replace(". ", ".\n").split("\n")
+    return [part.strip() for part in parts if part.strip()]
+
+
+def seconds(samples: bytes) -> float:
+    return len(samples) / 2 / RATE
+
+
+def spoken_seconds(line: str, audio: dict[str, bytes]) -> float:
+    """How long a line of narration takes, with the gaps between its sentences."""
+    said = sentences(line)
+    return sum(seconds(audio[s]) for s in said) + GAP * (len(said) - 1)
