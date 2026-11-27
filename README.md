@@ -48,7 +48,7 @@ The **Traces** screen shows every Question run on a time line, answered or not. 
 
 Traces are kept in your database, each field cut to about 20 KB with Provider keys removed, and are removed after 30 days (`TRACE_RETENTION_DAYS`).
 
-`make eval` scores the dense baseline, hybrid retrieval and the agent on 46 questions, and writes an HTML scorecard ([how it works](backend/evals/README.md)). Each step of each Answer is logged to `traces/trace.jsonl` in the data folder, without Question or Answer text. For a visual view, Arize Phoenix runs locally as an optional service that is off by default: `make app-traced` runs the app sending to it, http://localhost:6006 shows the traces, and `make traces-stop` stops it.
+`make eval` scores the dense baseline, hybrid retrieval and the agent on 30 questions, and writes an HTML scorecard ([how it works](backend/evals/README.md)). Each step of each Answer is logged to `traces/trace.jsonl` in the data folder, without Question or Answer text. For a visual view, Arize Phoenix runs locally as an optional service that is off by default: `make app-traced` runs the app sending to it, http://localhost:6006 shows the traces, and `make traces-stop` stops it.
 
 ### Phoenix login
 

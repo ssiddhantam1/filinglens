@@ -1,17 +1,21 @@
 # Evals
 
-46 Eval questions in `questions.jsonl`, asked in three modes, scored, and traced.
+30 Eval questions in `questions.jsonl`, five of each type, asked in up to three modes, scored,
+and traced.
 
 | Type           | Count | Answered by                                    |
 | -------------- | ----- | ---------------------------------------------- |
-| `lookup`       | 10    | One figure stated on one Filing page           |
-| `calculation`  | 10    | Arithmetic on figures from one page            |
-| `multi_step`   | 7     | Figures from two pages, then arithmetic        |
-| `sec_data`     | 8     | The SEC financial data (Table query)           |
+| `lookup`       | 5     | One figure stated on one Filing page           |
+| `calculation`  | 5     | Arithmetic on figures from one page            |
+| `multi_step`   | 5     | Figures from two pages, then arithmetic        |
+| `sec_data`     | 5     | The SEC financial data (Table query)           |
 | `current`      | 5     | Facts about today, which only the web has      |
-| `unanswerable` | 6     | Nothing: the right reply says it does not know |
+| `unanswerable` | 5     | Nothing: the right reply says it does not know |
 
-The ten `finqa_*` questions come from the FinQA part of
+The set was 46 until 2026-11-27, trimmed to save the free limits. Questions whose expected page
+or SEC figure had a second plausible source went first.
+
+The five `finqa_*` questions come from the FinQA part of
 [T2-RAGBench](https://huggingface.co/datasets/G4KMU/t2-ragbench) (CC BY 4.0, arXiv 2506.12071);
 the others were written from the same pages and from the loaded SEC figures. `corpus.txt` lists
 every Entergy page in the dev and test splits. All are loaded, so pages that answer no question
@@ -48,8 +52,8 @@ The first run downloads the pages into `data/eval/` and ingests them.
 
 Each Answer and each judgement is saved as soon as it is made, under
 `data/eval/runs/<configuration>/`. When a free limit is reached the run pauses and writes a
-partial scorecard; run `make eval` again later and it carries on. A full run is about 138
-Answers, which is several days of Groq's free daily limit.
+partial scorecard; run `make eval` again later and it carries on. Thirty questions in two
+modes is more than one day of Groq's free daily limit.
 
 The configuration covers the code in `backend/app`, `uv.lock`, the models, the settings that
 shape an Answer, the corpus and the size of the SEC data. Changing any of these starts a new

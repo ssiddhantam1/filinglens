@@ -62,6 +62,7 @@ class Run:
     commit: str
     fingerprint: str  # of everything that shapes an Answer
     models: Mapping[str, str]
+    note: str = ""  # anything a reader should know, such as a mode left out and why
 
 
 def summarise(
@@ -153,6 +154,8 @@ def _page(
         f"<style>{STYLE}</style><h1>{escape(title)}</h1>",
         f"<p>{escape(models)}. Configuration {escape(summary['fingerprint'])}.</p>",
     ]
+    if note := summary.get("note"):
+        parts.append(f"<p><b>Note.</b> {escape(note)}</p>")
     if not summary["complete"]:
         finished = ", ".join(
             f"{mode} {totals['finished']} of {summary['questions']}"

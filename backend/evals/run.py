@@ -163,6 +163,7 @@ def main() -> None:
     parser.add_argument("--model", help="the Groq model that writes Answers and queries")
     parser.add_argument("--judge-model", default=JUDGE_MODEL)
     parser.add_argument("--no-model-cache", action="store_true", help="ask every model call afresh")
+    parser.add_argument("--note", default="", help="a line to print on the scorecard")
     parser.add_argument("--report-only", action="store_true", help="no model calls")
     parser.add_argument(
         "--database-url", default="postgresql+psycopg://localhost/filinglens_scores"
@@ -209,7 +210,7 @@ def main() -> None:
         base.sec_database.stat().st_size,
     )
     store = RunStore(folder / "runs" / fingerprint, arguments.judge_model)
-    run = Run(date.today(), commit, fingerprint, models)
+    run = Run(date.today(), commit, fingerprint, models, arguments.note)
     unfinished: dict[tuple[str, str], str] = {}
     paused = ""
 

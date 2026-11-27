@@ -87,3 +87,11 @@ def test_earlier_runs_are_listed_for_comparison(tmp_path):
     text = save(tmp_path, summarise(RUN, ASKED, ["dense"], full(), {}), ASKED, full()).read_text()
 
     assert "Earlier runs" in text and "0ld0000" in text
+
+
+def test_a_note_is_printed_on_the_page(tmp_path):
+    noted = Run(RUN.date, RUN.commit, RUN.fingerprint, RUN.models, "Dense was <not> run.")
+
+    page = save(tmp_path, summarise(noted, ASKED, ["agent"], full(), {}), ASKED, full())
+
+    assert "Dense was &lt;not&gt; run." in page.read_text()

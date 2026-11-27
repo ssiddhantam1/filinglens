@@ -1,6 +1,7 @@
 """The Eval question file."""
 
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -10,11 +11,10 @@ from evals.questions import QUESTIONS, TYPES, load
 CORPUS = (QUESTIONS.parent / "corpus.txt").read_text().split()
 
 
-def test_the_file_holds_forty_to_fifty_questions_of_every_type():
+def test_the_file_holds_thirty_questions_five_of_each_type():
     questions = load(QUESTIONS)
 
-    assert 40 <= len(questions) <= 50
-    assert {q.type for q in questions} == set(TYPES)
+    assert Counter(q.type for q in questions) == {type_: 5 for type_ in TYPES}
 
 
 def test_each_question_names_an_answer_and_where_it_comes_from():
