@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     # Caches, kept in Postgres.
     embedding_cache: bool = True  # the same text is never embedded twice
     answer_cache: bool = True  # the same Question over the same sources reuses its Answer
+    answer_cache_hours: int = 24  # for this long after it was made
     eval_model_cache: bool = True  # Eval runs only: an identical prompt reuses its reply
 
     retrieval_mode: Literal["hybrid", "dense"] = "hybrid"  # dense is the Baseline

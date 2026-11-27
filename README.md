@@ -35,7 +35,7 @@ docker compose cp api:/data/sec/facts.duckdb data/sec/app-facts.duckdb
 Three caches live in Postgres, each with a setting in `.env` that turns it off.
 
 - `EMBEDDING_CACHE`: the same text is embedded once.
-- `ANSWER_CACHE`: the same Question (ignoring case, spacing and a closing mark) from the same analyst reuses its Answer while the Filings, SEC data, models, settings and answering code are unchanged. Uploading a Filing clears it. Questions about the present, Answers that used the web and Answers made with a step passed over are never kept. A reused Answer shows a **cache hit** step in its trace.
+- `ANSWER_CACHE`: for 24 hours after it was made (`ANSWER_CACHE_HOURS`), the same Question (ignoring case, spacing and a closing mark) from the same analyst reuses its Answer while the Filings, SEC data, models, settings and answering code are unchanged. Uploading a Filing clears it. Questions about the present, Answers that used the web and Answers made with a step passed over are never kept. A reused Answer shows a **cache hit** step in its trace.
 - `EVAL_MODEL_CACHE`: Eval runs only. An identical prompt to the same model reuses the earlier reply; `--no-model-cache` asks afresh.
 
 ## Chunks

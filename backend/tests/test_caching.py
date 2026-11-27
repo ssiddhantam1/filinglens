@@ -249,3 +249,47 @@ def test_a_reply_that_failed_is_not_remembered(settings):
     list(cached(settings, inner, meter).stream(MESSAGES))
 
     assert len(inner.calls) == 2
+
+
+def age(settings, hours: int) -> None:
+    with make_session_factory(settings).begin() as session:
+        session.execute(
+            text("UPDATE answer_cache SET created_at = created_at - make_interval(hours => :h)"),
+            {"h": hours},
+        )
+
+
+def kept(settings) -> int:
+    with make_session_factory(settings)() as session:
+        return session.execute(text("SELECT count(*) FROM answer_cache")).scalar_one()
+
+
+@pytest.mark.parametrize(("hours", "asked_again"), [(23, False), (25, True)])
+def test_a_kept_answer_is_reused_for_one_day_only(settings, hours, asked_again):
+    client, chat = application(settings)
+    ask(client)
+    age(settings, hours)
+
+    ask(client)
+
+    assert len(chat.calls) == (2 if asked_again else 1)
+    assert kept(settings) == 1  # an expired Answer is replaced, not left beside the new one
+
+
+def test_how_long_answers_are_kept_can_be_set(settings):
+    client, chat = application(settings.model_copy(update={"answer_cache_hours": 48}))
+    ask(client)
+    age(settings, 25)
+
+    ask(client)
+
+    assert len(chat.calls) == 1
+
+
+def test_expired_answers_are_removed_when_the_app_starts(settings):
+    client, _ = application(settings)
+    ask(client)
+    age(settings, 25)
+
+    with signed_in(create_app(settings, providers=fake_providers())):
+        assert kept(settings) == 0

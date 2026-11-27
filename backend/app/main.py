@@ -31,6 +31,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         fail_interrupted_jobs(app.state.sessions)
         app.state.traces.prune()
+        app.state.answer_cache.prune()
     except SQLAlchemyError:
         log.exception("Could not check for interrupted Ingestion jobs")
     yield

@@ -9,11 +9,12 @@ import json
 import re
 import uuid
 from dataclasses import asdict, dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from pydantic_core import to_jsonable_python
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -99,7 +100,9 @@ class AnswerCache:
 
     def get(self, key: str) -> Kept | None:
         with self._sessions() as session:
-            row = session.get(CachedAnswer, key)
+            row = session.scalar(
+                select(CachedAnswer).where(CachedAnswer.key == key, ~self._expired())
+            )
             if row is None:
                 return None
             made = row.answer
@@ -108,14 +111,24 @@ class AnswerCache:
 
     def put(self, key: str, user_id: uuid.UUID, kept: Kept) -> None:
         made = to_jsonable_python(asdict(kept))
+        self.prune()
         with self._sessions.begin() as session:
-            # Answers made by earlier code or prompts can never be found again.
-            session.execute(delete(CachedAnswer).where(CachedAnswer.version != CODE_VERSION))
             session.execute(
                 insert(CachedAnswer)
                 .values(key=key, user_id=user_id, version=CODE_VERSION, answer=made)
                 .on_conflict_do_nothing()
             )
+
+    def prune(self) -> None:
+        """Removes expired Answers, and those made by earlier code, which nothing can find."""
+        stale = self._expired() | (CachedAnswer.version != CODE_VERSION)
+        with self._sessions.begin() as session:
+            session.execute(delete(CachedAnswer).where(stale))
+
+    def _expired(self) -> ColumnElement[bool]:
+        # Counted from when the Answer was made: reusing it does not extend its life.
+        kept = timedelta(hours=self._settings.answer_cache_hours)
+        return CachedAnswer.created_at < func.now() - kept
 
     def clear(self, user_id: uuid.UUID) -> None:
         with self._sessions.begin() as session:
