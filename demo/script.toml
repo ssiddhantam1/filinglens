@@ -1,0 +1,91 @@
+# The demo video: what is asked, what is said, and when.
+# Scenes play in this order. Each line of narration starts when the recording reaches its mark
+# (`start` is the top of the scene; the others are named in pipeline/scenes.py).
+
+[questions]
+filing = "What was the percentage change in Entergy Wholesale Commodities' net revenue from 2015 to 2016?"
+sec = "Using SEC financial data, by how much did Amazon's total assets increase between the end of 2016 and the end of 2017, in millions of dollars?"
+web = "Who is the chief executive officer of Intel today?"
+
+[upload]
+filing = "ETR-2017-page_26.pdf"  # uploaded on camera
+# Loaded into the demo account before recording. ETR-2017-page_316.pdf is left out: reading it
+# fails when the embedding cache stores a vector holding a whole number.
+already = [
+    "ETR-2003-page_84.pdf",
+    "ETR-2004-page_213.pdf",
+    "ETR-2008-page_321.pdf",
+    "ETR-2008-page_355.pdf",
+    "ETR-2008-page_377.pdf",
+    "ETR-2015-page_109.pdf",
+    "ETR-2016-page_23.pdf",
+    "ETR-2017-page_143.pdf",
+]
+
+[[scene]]
+id = "hook"
+say = [
+    ["start", "This is FilingLens. Ask about company filings, and every claim comes with its source."],
+    ["figure", "Figures are checked against the evidence."],
+    ["citation", "One click opens the exact page."],
+]
+
+[[scene]]
+id = "upload"
+say = [
+    ["start", "Upload an annual report as a PDF."],
+    ["ready", "It's parsed, split into chunks, and indexed for meaning and keyword search."],
+    ["chunks", "The Chunks tab shows what the system reads, with tables kept with their headings."],
+]
+
+[[scene]]
+id = "filing"
+say = [
+    ["start", "Now a question that needs arithmetic."],
+    ["asked", "The agent works in the open: it picks sources, searches, grades the evidence, writes, and checks its figures."],
+    ["answer", "Verified figures match the cited page. Calculated ones are derived from them."],
+    ["citation", "Each citation opens its page."],
+]
+
+[[scene]]
+id = "sec"
+say = [
+    ["start", "Some questions need financial data."],
+    ["asked", "The agent queries SEC data, writing the SQL itself."],
+    ["query", "The query sits beside the answer, so you can check it."],
+]
+
+[[scene]]
+id = "web"
+say = [
+    ["start", "Some questions are about today."],
+    ["asked", "No past filing can answer those, so the agent searches the web."],
+    ["answer", "The purple dot marks that search, and web evidence is labelled unverified."],
+]
+
+[[scene]]
+id = "traces"
+say = [
+    ["start", "Every run is traced, with timings and token counts."],
+    ["step", "Open a step to see what went in, and what came out."],
+]
+
+[[scene]]
+id = "scorecard"
+# {names} are filled from the newest complete scorecard in backend/evals/reports.
+say = [
+    ["start", "Quality is measured on {questions} eval questions, including some with no answer."],
+    ["table", "On {compared} of them, the agent got {agent_correct} percent right, against {hybrid_correct} for hybrid retrieval alone."],
+]
+draft_say = [["start", "The evaluation scorecard appears here once the evaluation run has finished."]]
+
+[[scene]]
+id = "architecture"
+say = [
+    ["start", "Under the hood: React, FastAPI, a LangGraph agent, Postgres, Chroma, DuckDB, and free model providers with fallback."],
+    ["close", "One command starts it all. That's FilingLens."],
+]
+
+[gif]
+scene = "hook"  # its last seconds: the verified figure, the click and the page
+seconds = 10

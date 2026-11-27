@@ -58,6 +58,11 @@ Phoenix runs **without a login**. Its port is bound to 127.0.0.1, so other compu
 2. Run `make traces`, sign in at http://localhost:6006 as `admin@localhost` with the password `admin`, and change the password.
 3. Create a system API key in Phoenix's settings and add `OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer%20<key>` to `.env`, which the app reads in Docker. For `make eval`, set the same variable in your shell.
 
+## Demo video
+
+With the app running, `make demo-video` records it, narrates it and edits the video and a GIF
+([how it works](demo/README.md)).
+
 ## Setup without Docker
 
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node and PostgreSQL 17.

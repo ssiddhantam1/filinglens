@@ -2,7 +2,7 @@
 PHOENIX := docker compose --profile tracing
 LOCAL_PHOENIX := http://localhost:6006/v1/traces
 
-.PHONY: up down db eval traces app-traced traces-stop
+.PHONY: up down db eval traces app-traced traces-stop demo-video
 
 # Starts Colima if it is installed and stopped, then builds and starts the app.
 up:
@@ -33,3 +33,8 @@ app-traced:
 # Frees Phoenix's memory. Its traces are kept.
 traces-stop:
 	$(PHOENIX) stop phoenix
+
+# Records, narrates and edits the demo video from the running app (`make up` first). Asks three
+# Questions of the real Providers. Options: make demo-video ARGS="--draft"  (see demo/README.md)
+demo-video:
+	cd demo && uv run python -m pipeline $(ARGS)
