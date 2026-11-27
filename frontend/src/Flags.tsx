@@ -2,21 +2,25 @@ import { TriangleAlert } from "lucide-react";
 
 import type { Checks } from "./api";
 import { Badge } from "./components/ui/badge";
+import { readable } from "./readable";
 
 const SKIPPED: Record<string, string> = {
   routing: "Only your Filings were searched: the router was unavailable.",
-  grading: "The evidence was not checked for gaps.",
+  grading: "The checking model was unavailable, so the evidence was not checked for gaps.",
   filings: "Your Filings could not be searched again.",
   table: "SEC financial data could not be searched.",
   table_query: "No query over SEC financial data worked.",
   direct: "A stock reply was shown: the model was unavailable.",
   web: "The web could not be searched.",
-  verification: "Claims were not checked against their sources.",
+  verification:
+    "The checking model was unavailable, so claims were not checked against their sources. " +
+    "Open the citations to check them.",
   rewrite: "The answer could not be rewritten to fix the problems below.",
 };
 
 const TALLY = [
   ["verified", "success", "verified"],
+  ["calculated", "muted", "calculated"],
   ["unverified", "warning", "unverified"],
   ["web", "web", "from the web"],
 ] as const;
@@ -24,10 +28,12 @@ const TALLY = [
 /** How the Number check went, and what the analyst should not take on trust. */
 export function Flags({ figures, unsupported, uncited, skipped }: Checks) {
   const flags = [
-    ...figures.filter((f) => f.status === "unverified").map((f) => `Unverified figure: ${f.text}`),
+    ...figures
+      .filter((f) => f.status === "unverified")
+      .map((f) => `Unverified figure: ${readable(f.text)}`),
     ...figures
       .filter((f) => f.status === "web")
-      .map((f) => `From the web, not verified: ${f.text}`),
+      .map((f) => `From the web, not verified: ${readable(f.text)}`),
     ...unsupported.map((claim) => `Not supported by the evidence: ${claim}`),
     ...(uncited ? ["The answer cites no evidence."] : []),
     ...skipped.flatMap((name) => SKIPPED[name] ?? []),

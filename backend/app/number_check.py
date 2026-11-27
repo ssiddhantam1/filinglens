@@ -2,16 +2,19 @@
 
 Units, scale words and parentheses are normalised, and a figure may differ by half
 of its last shown digit. Web Evidence can support a figure but never verifies it.
+A figure no Evidence states, which is the difference or percentage of two verified
+figures of the same Answer, is calculated. Its sign is not checked.
 """
 
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
+from itertools import permutations
 from typing import Literal
 
 from app.evidence import Evidence, FilingLocation
 
-Status = Literal["verified", "web", "unverified"]
+Status = Literal["verified", "calculated", "web", "unverified"]
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,7 @@ _NUMBER = re.compile(
     r"(?P<close1>\))?"
     r"(?:[\s-]?(?P<scale>(?i:thousand|million|billion|trillion)s?"
     r"|(?:bn|mn|MM|[kmbMB])(?![\w-])))?"
-    r"(?P<percent>\s?%|\s(?:percent|per cent)\b)?"
+    r"(?P<percent>\s?\\?%|\s(?:percent|per cent)\b)?"  # \% as a formula writes it
     r"(?P<times>x(?![\w-]))?"
     r"(?P<close2>\))?"
     r"(?![A-Za-z_]|-[A-Za-z]|\d)"
@@ -65,6 +68,9 @@ _DECREASE = re.compile(
     r"reduc\w*|negative|outflows?|drop\w*|deficits?)\b",
     re.IGNORECASE,
 )
+_TIMES = r"(?:×|\*|\\times|\\cdot)"
+_TIMES_BEFORE = re.compile(rf"{_TIMES}\s*$")
+_TIMES_AFTER = re.compile(rf"^\s*{_TIMES}")
 _CLAUSE_END = re.compile(r"[;:]|,(?!\d)")
 _MARKER = re.compile(r"\[(\d{1,3})\]")
 _SENTENCE_END = re.compile(r"[.!?](?:\s?\[\d+\])*\s+(?=[A-Z])")
@@ -176,6 +182,38 @@ def _clause(answer: str, start: int, end: int, position: int) -> str:
     return answer[begins : min([end, *(e for e in ends if e > position)])]
 
 
+def _converts(claim: _Number, answer: str) -> bool:
+    """Whether this is the 100 that turns a ratio into a percentage."""
+    if claim.text != "100":
+        return False
+    before, after = answer[: claim.start], answer[claim.start + len(claim.text) :]
+    return bool(_TIMES_BEFORE.search(before) or _TIMES_AFTER.match(after))
+
+
+def _calculated(claim: _Number, operands: Sequence[_Number]) -> bool:
+    """Whether the figure is the difference or percentage of two of these figures."""
+    shown = abs(claim.value)
+
+    def close(result: float) -> bool:
+        return abs(shown - result) <= claim.tolerance * (1 + 1e-9)
+
+    for first, second in permutations(operands, 2):
+        # Only figures written alike can be combined: both with a scale word, or neither.
+        if (first.scale is None) != (second.scale is None):
+            continue
+        a = first.value * (first.scale or 1)
+        b = second.value * (second.scale or 1)
+        if a == b or not b:
+            continue
+        if claim.percent:
+            if close(abs((a - b) / b) * 100) or close(abs(a / b) * 100):
+                return True
+        # With no scale word of its own, a difference is read in the first figure's.
+        elif close(abs(a - b) / (claim.scale or first.scale or 1)):
+            return True
+    return False
+
+
 def check_figures(
     answer: str, evidence: Sequence[Evidence], question: str = ""
 ) -> list[CheckedFigure]:
@@ -183,7 +221,7 @@ def check_figures(
     given = {(n.value, n.percent) for n in _numbers(question)}
     sources = [_evidence_numbers(item) for item in evidence]
     sentences = list(_sentences(answer))
-    checked = []
+    checked: list[tuple[_Number, CheckedFigure]] = []
     for claim in _numbers(answer):
         start, end, markers = next(s for s in sentences if s[0] <= claim.start < s[1])
         falling = bool(_DECREASE.search(_clause(answer, start, end, claim.start)))
@@ -201,7 +239,13 @@ def check_figures(
             status = "verified"
         elif kinds:
             status = "web"
-        elif (claim.value, claim.percent) in given:
+        elif (claim.value, claim.percent) in given or _converts(claim, answer):
             continue
-        checked.append(CheckedFigure(claim.text, status, cited))
-    return checked
+        checked.append((claim, CheckedFigure(claim.text, status, cited)))
+    operands = [n for n, figure in checked if figure.status == "verified" and not n.percent]
+    return [
+        replace(figure, status="calculated")
+        if figure.status == "unverified" and _calculated(claim, operands)
+        else figure
+        for claim, figure in checked
+    ]

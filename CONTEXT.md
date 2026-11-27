@@ -75,7 +75,7 @@ The daily amount of free usage a Provider allows, shared by everything that draw
 _Avoid_: Quota
 
 **Number check**:
-Comparing each figure in an Answer with the value in its cited Evidence, allowing for units and rounding. A figure ends up verified, from the web, or unverified.
+Comparing each figure in an Answer with the value in its cited Evidence, allowing for units and rounding. A figure ends up verified, calculated (the difference or percentage of verified figures), from the web, or unverified.
 
 **Verification**:
 The checks run on an Answer before it is presented: the Number check and whether its claims are supported by their Citations.

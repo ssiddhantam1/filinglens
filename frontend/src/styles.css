@@ -80,6 +80,9 @@
   .answer mark[data-status="verified"] {
     @apply border-success/50;
   }
+  .answer mark[data-status="calculated"] {
+    @apply border-dashed border-success/60;
+  }
   .answer mark[data-status="web"] {
     @apply border-dotted border-web;
   }

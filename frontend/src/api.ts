@@ -21,7 +21,7 @@ export type Citation = { marker: number; evidence: Evidence };
 
 /** What the Number check and verification found, and what had to be passed over. */
 export type Checks = {
-  figures: { text: string; status: "verified" | "web" | "unverified" }[];
+  figures: { text: string; status: "verified" | "calculated" | "web" | "unverified" }[];
   unsupported: string[];
   uncited: boolean;
   skipped: string[];

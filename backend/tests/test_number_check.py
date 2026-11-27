@@ -159,3 +159,38 @@ def test_a_passage_that_states_its_unit_applies_it():
     source = passage("(in millions) Cash 1,500")
 
     assert statuses("Cash was $1.5 billion [1].", source) == [("$1.5 billion", "verified")]
+
+
+SALES = (row("1,666"), row("1,542"))
+
+
+def test_differences_and_percentages_of_verified_figures_are_calculated():
+    answer = (
+        "Sales fell from $1,666 million [1] to $1,542 million [2], a change of "
+        "$124 million, or 7.4 % [1][2].\n\n"
+        "\\[ \\frac{-124\\text{ million}}{1,666\\text{ million}} \\times 100 "
+        "\\approx -7.4\\% \\]"
+    )
+
+    assert statuses(answer, *SALES) == [
+        ("$1,666 million", "verified"),
+        ("$1,542 million", "verified"),
+        ("$124 million", "calculated"),
+        ("7.4 %", "calculated"),
+        ("-124", "calculated"),
+        ("1,666", "verified"),
+        ("-7.4\\%", "calculated"),
+    ]
+
+
+@pytest.mark.parametrize("wrong", ["$130 million", "9.9%", "100"])
+def test_a_figure_the_arithmetic_does_not_give_stays_unverified(wrong):
+    answer = f"From $1,666 million [1] to $1,542 million [2], about {wrong} [1][2]."
+
+    assert statuses(answer, *SALES)[-1] == (wrong, "unverified")
+
+
+def test_nothing_is_calculated_from_unverified_figures():
+    answer = "From $900 million [1] to $800 million [1], down $100 million [1]."
+
+    assert {status for _, status in statuses(answer, row("5"))} == {"unverified"}

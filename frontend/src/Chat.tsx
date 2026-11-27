@@ -6,7 +6,7 @@ import { askQuestion, type Checks, type Citation, readConversation, Refused } fr
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Input } from "./components/ui/input";
-import { EvidencePanel, sourceLabel } from "./Evidence";
+import { bySource, EvidencePanel, sourceLabel } from "./Evidence";
 import { Flags } from "./Flags";
 import { cn } from "./lib/utils";
 
@@ -232,21 +232,25 @@ function Answer({
           {checks && <Flags {...checks} />}
           {citations.length > 0 && (
             <ul aria-label="Sources" className="flex flex-wrap gap-2 border-t border-border pt-3">
-              {citations.map((citation) => (
-                <li key={citation.marker} className="max-w-full">
-                  <button
-                    aria-label={`Show source ${citation.marker}`}
-                    className={cn(
-                      "flex max-w-full cursor-pointer gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
-                      open === citation.marker && "border-primary bg-accent",
-                    )}
-                    onClick={() => onCite(citation.marker)}
-                  >
-                    <b className="text-primary">{citation.marker}</b>
-                    <span className="truncate">{sourceLabel(citation)}</span>
-                  </button>
-                </li>
-              ))}
+              {bySource(citations).map((group) => {
+                const markers = group.map((c) => c.marker);
+                const active = open !== undefined && markers.includes(open);
+                return (
+                  <li key={markers[0]} className="max-w-full">
+                    <button
+                      aria-label={`Show source ${markers.join(", ")}`}
+                      className={cn(
+                        "flex max-w-full cursor-pointer gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
+                        active && "border-primary bg-accent",
+                      )}
+                      onClick={() => onCite(active ? open : markers[0])}
+                    >
+                      <b className="text-primary">{markers.join(" ")}</b>
+                      <span className="truncate">{sourceLabel(group[0])}</span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>

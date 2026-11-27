@@ -12,6 +12,22 @@ export function sourceLabel({ evidence }: Citation) {
   return `${evidence.location.filing_name} p.${evidence.location.page}`;
 }
 
+/** Citations that lead to the same page or web address, which one source button can stand for. */
+export function bySource(citations: Citation[]) {
+  const groups = new Map<string, Citation[]>();
+  for (const citation of citations) {
+    const { evidence } = citation;
+    const place =
+      evidence.kind === "web"
+        ? evidence.location.url
+        : evidence.kind === "query_row"
+          ? `row ${citation.marker}` // each row is its own piece of data
+          : filingPageUrl(evidence.location.filing_id, evidence.location.page);
+    groups.set(place, [...(groups.get(place) ?? []), citation]);
+  }
+  return [...groups.values()];
+}
+
 /** Whether there is room to show a Filing page inside the app; phones download or truncate PDFs. */
 const wide = () => window.matchMedia?.("(min-width: 1024px)").matches ?? false;
 

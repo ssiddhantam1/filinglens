@@ -42,6 +42,7 @@ type Figure = Checks["figures"][number];
 
 const MARKS: Record<Figure["status"], string> = {
   verified: "Matches the cited evidence",
+  calculated: "Calculated from verified figures",
   web: "From the web, not verified",
   unverified: "Unverified figure: not found in the cited evidence",
 };
@@ -56,7 +57,9 @@ function figureMarks(figures: Figure[]) {
   return () => (tree: Node) => {
     if (!figures.length) return;
     const waiting = new Map<string, Figure["status"][]>();
-    for (const { text, status } of figures) {
+    for (const figure of figures) {
+      const { status } = figure;
+      const text = readable(figure.text); // as it is displayed
       waiting.set(text, [...(waiting.get(text) ?? []), status]);
     }
     // Longest first, and only whole figures: never the "5" inside "2015" or "1.5".

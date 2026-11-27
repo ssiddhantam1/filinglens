@@ -309,6 +309,29 @@ describe("Questions", () => {
     expect(folded.open).toBe(!open);
   });
 
+  it("shows one source for Citations of the same page, and counts calculated figures", async () => {
+    server({
+      answer: event("done", {
+        answer_id: "a1",
+        content: "Sales were 1,450 [1], up 5% [2].",
+        citations: [
+          { marker: 1, evidence },
+          { marker: 2, evidence },
+        ],
+        ...checked,
+        figures: [{ text: "5%", status: "calculated" }],
+      }),
+    });
+    render(<App />);
+    await ask("Sales?");
+
+    const sources = await screen.findByRole("list", { name: "Sources" });
+
+    expect(within(sources).getByRole("button")).toHaveAccessibleName("Show source 1, 2");
+    expect(screen.getByText("1 figure calculated")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Checks" })).not.toBeInTheDocument();
+  });
+
   it("suggests a Question only when its sample Filing is ready", async () => {
     const sample = { id: "f1", name: "ETR-2017-page_26.pdf", job_id: "j1", status: "done" };
     const fetch = server({ filings: [[sample]], answer });
