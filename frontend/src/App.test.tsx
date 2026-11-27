@@ -332,6 +332,27 @@ describe("Questions", () => {
     expect(screen.queryByRole("list", { name: "Checks" })).not.toBeInTheDocument();
   });
 
+  it("sets web searches apart in the steps", async () => {
+    server({
+      answer:
+        event("step", { step: "search", message: "Searching your Filings and the web" }) +
+        event("step", { step: "grade", message: "Checking whether the evidence is enough" }) +
+        event("step", { step: "web", message: "Searching the web" }),
+    });
+    render(<App />);
+    await ask("Anything?");
+
+    const steps = await screen.findByRole("group", { name: "Steps" });
+
+    await vi.waitFor(() =>
+      expect(
+        within(steps)
+          .getAllByRole("listitem")
+          .map((li) => li.dataset.source),
+      ).toEqual(["web", undefined, "web"]),
+    );
+  });
+
   it("suggests a Question only when its sample Filing is ready", async () => {
     const sample = { id: "f1", name: "ETR-2017-page_26.pdf", job_id: "j1", status: "done" };
     const fetch = server({ filings: [[sample]], answer });

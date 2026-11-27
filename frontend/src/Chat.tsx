@@ -308,14 +308,20 @@ function Steps({
       <ol className="mt-2 ml-2 border-l-2 border-border">
         {steps.map((step, i) => {
           const current = working && i === steps.length - 1;
+          // "Searching the web", or a first search that includes it.
+          const web = /\bthe web\b/.test(step);
           return (
             <li
               key={i}
               aria-current={current ? "step" : undefined}
+              data-source={web ? "web" : undefined}
               className={cn(
                 "relative py-1 pl-4 text-muted-foreground before:absolute before:top-2.5 before:-left-1.5 before:size-2.5 before:rounded-full before:bg-success",
                 current &&
                   "font-semibold text-primary before:animate-pulse before:bg-primary before:ring-4 before:ring-accent",
+                // The colour of web Citations: what the web says is not verified.
+                web && "before:bg-web",
+                web && current && "text-web before:ring-web/20",
               )}
             >
               {step}
