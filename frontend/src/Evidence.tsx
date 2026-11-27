@@ -77,7 +77,7 @@ export function EvidencePanel({
       )}
       {/* Folded away under the page; open where the text is all there is to see. */}
       <details key={marker} open={!page} className="group shrink-0">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md py-1 text-xs font-bold tracking-wide text-muted-foreground uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 text-xs font-bold tracking-wide text-muted-foreground uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           Cited evidence
           <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
         </summary>
