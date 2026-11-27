@@ -59,6 +59,7 @@ Rules:
 - Match a company from the start of its name, such as company ILIKE 'FORD MOTOR%', using the
   names listed below when one fits. Registered names often drop "The" and add "INC" or "CORP".
 - Ask only for the periods the question needs, so every company asked about fits in the rows.
+- Never rescale an amount: no value / 1000000, even if the question asks for millions.
 - Return the filed figures themselves, one per row, even when the question asks for a
   difference, ratio or growth: whoever reads the rows does that arithmetic. Compute in SQL only
   to rank or filter across many companies, and then select the figures you computed from too.

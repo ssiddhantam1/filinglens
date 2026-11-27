@@ -194,3 +194,33 @@ def test_nothing_is_calculated_from_unverified_figures():
     answer = "From $900 million [1] to $800 million [1], down $100 million [1]."
 
     assert {status for _, status in statuses(answer, row("5"))} == {"unverified"}
+
+
+def rescaled(value: str, unit: str = "USD") -> Evidence:
+    query = "SELECT company, unit, value / 1e6 AS value FROM facts"
+    return Evidence(
+        "query_row",
+        f"unit: {unit} | value: {value}",
+        QueryLocation("SEC", query, 1),
+        figures=(Figure("value", value, unit),),
+    )
+
+
+@pytest.mark.parametrize("written", ["$30,101", "30,101 million", "$30.1 billion", "30,101"])
+def test_nothing_is_verified_against_a_query_that_rescaled_its_amounts(written):
+    assert statuses(f"Net income was {written} [1].", rescaled("30,101")) == [
+        (written, "unverified")
+    ]
+
+
+def test_a_figure_from_a_rescaled_row_cannot_be_the_basis_of_a_calculation():
+    answer = "It rose from $13,127 [1] to $30,101 [2], a difference of $16,974."
+
+    found = statuses(answer, rescaled("13,127"), rescaled("30,101"))
+
+    assert {status for _, status in found} == {"unverified"}
+
+
+@pytest.mark.parametrize("written", ["30,101 million", "$30.1 billion"])
+def test_a_scale_word_is_not_assumed_for_an_unlabelled_query_figure(written):
+    assert statuses(f"It was {written} [1].", queried("30101", "")) == [(written, "unverified")]

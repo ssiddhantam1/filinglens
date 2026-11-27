@@ -12,7 +12,8 @@ from dataclasses import dataclass, replace
 from itertools import permutations
 from typing import Literal
 
-from app.evidence import Evidence, FilingLocation
+from app.evidence import Evidence, FilingLocation, QueryLocation
+from app.tablequery.safety import rescales
 
 Status = Literal["verified", "calculated", "web", "unverified"]
 
@@ -112,6 +113,8 @@ def _numbers(text: str) -> Iterator[_Number]:
 
 def _evidence_numbers(item: Evidence) -> list[_Number]:
     """The figures a piece of Evidence states, each with its unit."""
+    if isinstance(item.location, QueryLocation) and rescales(item.location.query):
+        return []  # its amounts are not in the unit they are labelled with
     found = []
     for figure in item.figures:
         for number in _numbers(f"= {figure.value}"):
@@ -155,7 +158,8 @@ def _matches(claim: _Number, source: _Number, computed: bool, falling: bool) -> 
     if claim.scale is not None:
         # Plain digits stand for the scaled amount only where a table may leave the unit off.
         full = close(value * claim.scale, other, claim.scale)
-        return full or (source.tabular and close(value, other))
+        # A query's figures are full amounts: only a table may leave "million" unsaid.
+        return full or (source.tabular and not computed and close(value, other))
     # No unit written: the same digits as printed, or the full amount.
     return close(value, other) or close(value, other * (source.scale or 1))
 

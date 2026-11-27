@@ -160,8 +160,49 @@ def test_columns_with_the_same_name_are_all_kept(database):
 
 
 def test_only_a_filed_amount_is_marked_as_dollars(database):
-    sql = "SELECT unit, value, value / 1e11 AS value_pct FROM facts ORDER BY value LIMIT 1"
+    sql = "SELECT unit, value, value / value AS value_pct FROM facts ORDER BY value LIMIT 1"
 
     [found] = TableQuery(database, FakeChat(sql)).ask("Share?")
 
     assert [f.unit for f in found.figures] == ["USD", ""]
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [
+        "value / 1e6 AS value",
+        "value / 1000000.0 AS value_millions",
+        "round(value / (1000 * 1000), 1) AS value",
+        "value * 0.000001 AS net_income",
+        "value // 1000 AS value",
+        "value / power(10, 9) AS billions",
+        "value / CAST('1000000' AS DOUBLE) AS value",
+        "max(value) / 1000000 AS value",
+    ],
+)
+def test_a_query_that_rescales_amounts_is_refused_and_corrected(database, amount):
+    rescaled = f"SELECT company, unit, {amount} FROM facts GROUP BY company, unit, value"
+    chat = FakeChat(replies=[rescaled, GOOD])
+
+    latest, _ = TableQuery(database, chat).ask("Acme's revenue in millions?")
+
+    assert latest.figures == (Figure("value", "13,535,000,000", "USD"),)
+    assert "in full" in chat.calls[1][-1]["content"]
+
+
+def test_a_rescaling_hidden_in_a_with_part_is_refused(database):
+    hidden = "WITH m AS (SELECT company, value / 1e6 AS v FROM facts) SELECT company, v FROM m"
+
+    with pytest.raises(QueryFailed, match="in full"):
+        TableQuery(database, FakeChat(hidden)).ask("Revenue?")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT company, value, value / value * 100 AS share_pct FROM facts",
+        "SELECT company, value FROM facts WHERE value / 1e9 > 1",
+    ],
+)
+def test_percentages_and_filters_by_size_are_still_allowed(database, query):
+    assert TableQuery(database, FakeChat(query)).ask("Which are large?")

@@ -14,6 +14,14 @@ _ALLOWED = {"strftime", "date_part", "list_value", "median", "year", "month"}
 _HUGE = (exp.GenerateSeries, exp.Repeat, exp.Pad, exp.Format)
 
 
+# Factors this large or small change an amount's scale. 100, for a percentage, does not.
+_SCALE = 1000
+RESCALED = (
+    "Return filed amounts in full, as stored: never multiply or divide them by a scale such as "
+    "1000000, even when the question asks for millions."
+)
+
+
 class UnsafeQuery(ValueError):
     """The message says why, so the model can correct itself."""
 
@@ -47,7 +55,63 @@ def safe_sql(sql: str, table: str) -> str:
     else:
         query_body = query
     _check(query_body, names, table)
+    if _rescales(query):
+        raise UnsafeQuery(RESCALED)
     return query.sql(dialect="duckdb")
+
+
+def rescales(sql: str) -> bool:
+    """Whether a query returns an amount divided or multiplied by a scale.
+
+    Its result would still be labelled with the filed unit, so a figure of millions would
+    read as dollars.
+    """
+    try:
+        statements = sqlglot.parse(sql, dialect="duckdb")
+    except SqlglotError:
+        return False
+    return any(_rescales(statement) for statement in statements if statement is not None)
+
+
+def _rescales(query: exp.Expr) -> bool:
+    # Only what is returned: filtering or ordering by "value / 1e9" changes no result.
+    for select in query.find_all(exp.Select):
+        for returned in select.expressions:
+            for node in returned.find_all(exp.Mul, exp.Div, exp.IntDiv):
+                for amount, factor in ((node.left, node.right), (node.right, node.left)):
+                    size = _constant(factor)
+                    if size is None or not amount.find(exp.Column):
+                        continue
+                    if abs(size) >= _SCALE or 0 < abs(size) <= 1 / _SCALE:
+                        return True
+    return False
+
+
+def _constant(node: exp.Expr) -> float | None:
+    """The value of an expression made of numbers alone, or None."""
+    if isinstance(node, exp.Literal):
+        try:
+            return float(node.this)
+        except ValueError:
+            return None
+    if isinstance(node, (exp.Paren, exp.Cast, exp.TryCast)):
+        return _constant(node.this)
+    if isinstance(node, exp.Neg):
+        inner = _constant(node.this)
+        return None if inner is None else -inner
+    if isinstance(node, (exp.Mul, exp.Div, exp.IntDiv, exp.Pow)):
+        left, right = _constant(node.this), _constant(node.expression)
+        if left is None or right is None:
+            return None
+        try:
+            if isinstance(node, exp.Mul):
+                return left * right
+            if isinstance(node, exp.Pow):
+                return float(left**right)
+            return left / right
+        except (ZeroDivisionError, OverflowError):
+            return None
+    return None
 
 
 def _check(tree: exp.Expr, names: set[str], table: str) -> None:

@@ -20,3 +20,4 @@ Open:
 - Response caching is being designed separately.
 - At the merge with `dev`: migration 0008 may need renumbering.
 - Detailed traces (inputs and outputs per step, failed runs, retention) added 2026-11-27 at the owner's request. Migration 0009 may also need renumbering at the merge.
+- Fixed 2026-11-27: a Table query could divide amounts by a million yet label them USD. Such queries are now refused, and the Number check verifies nothing against one. Changes the query prompt, so earlier SEC Eval results are not comparable.
