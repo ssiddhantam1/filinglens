@@ -43,7 +43,8 @@ def settings(migrated_database: str, tmp_path: Path) -> Iterator[Settings]:
         connection.execute(
             text(
                 "TRUNCATE filings, ingestion_jobs, chunks, provider_usage, conversations, "
-                "messages, evidence, traces, trace_steps CASCADE"
+                "messages, evidence, traces, trace_steps, embedding_cache, "
+                "answer_cache, model_cache CASCADE"
             )
         )
         connection.execute(text("DELETE FROM users WHERE id != :id"), {"id": DEFAULT_USER_ID})

@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     tracing_endpoint: str = ""
     tracing_project: str = "filinglens"
 
+    # Caches, kept in Postgres.
+    embedding_cache: bool = True  # the same text is never embedded twice
+    answer_cache: bool = True  # the same Question over the same sources reuses its Answer
+    eval_model_cache: bool = True  # Eval runs only: an identical prompt reuses its reply
+
     retrieval_mode: Literal["hybrid", "dense"] = "hybrid"  # dense is the Baseline
     # Scores at or above these count towards the Strength signal.
     min_dense_score: float = 0.5

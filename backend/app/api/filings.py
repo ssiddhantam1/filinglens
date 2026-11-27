@@ -101,6 +101,7 @@ def upload_filing(
         raise duplicate from error
 
     state = request.app.state
+    state.answer_cache.clear(user_id)  # a new Filing may change any Answer
     background.add_task(
         run_ingestion, sessions, state.parser, state.providers.embedder, state.index, job.id
     )

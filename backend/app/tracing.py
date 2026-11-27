@@ -226,6 +226,14 @@ def step(name: str, kind: str, attributes: Mapping[str, Any] | None = None) -> I
 
 
 @contextmanager
+def answer_step(answer_id: str) -> Iterator[Span]:
+    """The step that stands for a whole Answer made without the graph, which makes its own."""
+    named = {SpanAttributes.METADATA: json.dumps({"answer_id": answer_id})}
+    with step("answer", "CHAIN", named) as span:
+        yield span
+
+
+@contextmanager
 def root_span(name: str, **attributes: str) -> Iterator[str]:
     """Gathers what runs inside under one trace, and gives its id, or "" before setup."""
     if _provider is None:

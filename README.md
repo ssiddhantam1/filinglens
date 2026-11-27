@@ -18,6 +18,26 @@ For SEC financial data (see [The agent](#the-agent)), put a quarter's ZIP in `da
 docker compose run --rm -v ./data/sec:/downloads:ro api python -m app.tablequery.load /downloads/2018q1.zip
 ```
 
+## Looking at the data
+
+`make up` starts the app (and Colima, if that runs your Docker); `make down` stops it and keeps everything stored. `make db` opens a SQL prompt on the app's database.
+
+A database viewer such as DBeaver can connect with PostgreSQL to host `127.0.0.1`, port `5433` (or `DB_PORT`), database `filinglens`, user `filinglens`. The password is `POSTGRES_PASSWORD` in `docker-compose.yml`. The port is open to this computer only; any program on it can use that password, so never publish the port on another address.
+
+The SEC data is a DuckDB file. For a viewer, copy it out of the app and open the copy read-only with DBeaver's DuckDB driver:
+
+```bash
+docker compose cp api:/data/sec/facts.duckdb data/sec/app-facts.duckdb
+```
+
+## Caching
+
+Three caches live in Postgres, each with a setting in `.env` that turns it off.
+
+- `EMBEDDING_CACHE`: the same text is embedded once.
+- `ANSWER_CACHE`: the same Question (ignoring case, spacing and a closing mark) from the same analyst reuses its Answer while the Filings, SEC data, models, settings and answering code are unchanged. Uploading a Filing clears it. Questions about the present, Answers that used the web and Answers made with a step passed over are never kept. A reused Answer shows a **cache hit** step in its trace.
+- `EVAL_MODEL_CACHE`: Eval runs only. An identical prompt to the same model reuses the earlier reply; `--no-model-cache` asks afresh.
+
 ## Chunks
 
 The **Chunks** screen lists the pieces each Filing was split into, with their page, type, estimated tokens and text. Search or filter them, and open a Chunk's page in the PDF. **View chunks** in the Filings panel opens one Filing's.

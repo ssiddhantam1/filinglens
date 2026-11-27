@@ -11,6 +11,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import tracing
+from app.answering.cache import AnswerCache, Kept
 from app.answering.conversations import join_conversation
 from app.answering.graph import Agent, Draft
 from app.answering.traces import Traces
@@ -48,8 +49,9 @@ class Answering:
         providers: Providers,
         settings: Settings,
         traces: Traces,
+        cache: AnswerCache,
     ) -> None:
-        self._sessions, self._traces = sessions, traces
+        self._sessions, self._traces, self._cache = sessions, traces, cache
         self._agent = Agent(retrieval, providers, settings)
 
     def answer(
@@ -75,6 +77,10 @@ class Answering:
     def _answer(
         self, question: str, user_id: uuid.UUID, conversation_id: uuid.UUID | None
     ) -> Iterator[Event]:
+        key = self._cache.key(question, user_id)
+        if key and (kept := self._cache.get(key)):
+            yield from self._reused(kept, question, user_id, conversation_id)
+            return
         state: dict[str, Any] = {}
         answer_id = uuid.uuid4()
         with tracing.collecting(str(answer_id)) as traced:
@@ -111,6 +117,12 @@ class Answering:
                 "skipped": state["skipped"],
             }
         )
+        kept = Kept(
+            draft.content, draft.cited, checks, evidence, state["routes"], state["reranked"]
+        )
+        # An Answer that rests on the web, or was made with a step missing, is not kept.
+        if key and not state["skipped"] and "web" not in state.get("found", {}):
+            self._cache.put(key, user_id, kept)
         conversation_id = self._save(
             answer_id, question, draft.content, checks, evidence, user_id, conversation_id
         )
@@ -123,23 +135,32 @@ class Answering:
         trace_id = self._traces.save(
             _described(collected, question, made), user_id, question, answer_id, conversation_id
         )
-        citations = [
-            {"marker": n, "evidence": to_jsonable_python(asdict(evidence[n - 1]))}
-            for n in draft.cited
-        ]
-        yield Event(
-            "done",
-            {
-                "answer_id": str(answer_id),
-                "trace_id": trace_id,
-                "conversation_id": str(conversation_id),
-                "content": draft.content,
-                "citations": citations,
-                **checks,
-                "routes": state["routes"],
-                "reranked": state["reranked"],
-            },
+        yield _done(kept, answer_id, trace_id, conversation_id, cached=False)
+
+    def _reused(
+        self, kept: Kept, question: str, user_id: uuid.UUID, conversation_id: uuid.UUID | None
+    ) -> Iterator[Event]:
+        yield Event("step", {"step": "cache", "message": "Reusing the saved answer"})
+        answer_id = uuid.uuid4()
+        made = {"answer": kept.content, "cited": kept.cited, "sources searched": kept.routes}
+        with tracing.collecting(str(answer_id)) as traced:
+            with tracing.answer_step(str(answer_id)):
+                with tracing.step("cache hit", "TOOL") as span:
+                    tracing.note(span, given={"question": question}, made=made)
+            collected = traced()
+        conversation_id = self._save(
+            answer_id,
+            question,
+            kept.content,
+            kept.checks,
+            kept.evidence,
+            user_id,
+            conversation_id,
         )
+        trace_id = self._traces.save(
+            _described(collected, question, made), user_id, question, answer_id, conversation_id
+        )
+        yield _done(kept, answer_id, trace_id, conversation_id, cached=True)
 
     def _save(
         self,
@@ -190,3 +211,30 @@ def _described(
             step["input"] = json.loads(tracing.as_json({"question": question}))
             step["output"] = json.loads(tracing.as_json(made))
     return collected
+
+
+def _done(
+    kept: Kept,
+    answer_id: uuid.UUID,
+    trace_id: str | None,
+    conversation_id: uuid.UUID,
+    cached: bool,
+) -> Event:
+    citations = [
+        {"marker": n, "evidence": to_jsonable_python(asdict(kept.evidence[n - 1]))}
+        for n in kept.cited
+    ]
+    return Event(
+        "done",
+        {
+            "answer_id": str(answer_id),
+            "trace_id": trace_id,
+            "conversation_id": str(conversation_id),
+            "content": kept.content,
+            "citations": citations,
+            **kept.checks,
+            "routes": kept.routes,
+            "reranked": kept.reranked,
+            "cached": cached,
+        },
+    )

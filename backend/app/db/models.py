@@ -185,3 +185,33 @@ class TraceStep(Base):
     output: Mapped[Any] = mapped_column(JSONB(none_as_null=True))
     error: Mapped[str | None]
     trace: Mapped[Trace] = relationship()
+
+
+class CachedEmbedding(Base):
+    __tablename__ = "embedding_cache"
+
+    key: Mapped[str] = mapped_column(primary_key=True)  # a hash of the model and the text
+    model: Mapped[str]
+    vector: Mapped[list[float]] = mapped_column(ARRAY(Float))
+    created_at: Mapped[datetime] = _created_at()
+
+
+class CachedAnswer(Base):
+    __tablename__ = "answer_cache"
+
+    key: Mapped[str] = mapped_column(primary_key=True)  # see answering/cache.py
+    user_id: Mapped[uuid.UUID] = _user_id()
+    version: Mapped[str]  # of the code and prompts that made it
+    answer: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = _created_at()
+
+
+class CachedReply(Base):
+    """A model's reply, reused by Eval runs only."""
+
+    __tablename__ = "model_cache"
+
+    key: Mapped[str] = mapped_column(primary_key=True)
+    reply: Mapped[str]
+    usage: Mapped[list[list[Any]]] = mapped_column(JSONB)  # model, prompt and reply tokens
+    created_at: Mapped[datetime] = _created_at()

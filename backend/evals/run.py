@@ -35,6 +35,7 @@ from app.providers.cloudflare import EMBED_MODEL, RERANK_MODEL
 from app.providers.factory import Providers, groq_chat, real_providers
 from app.providers.llm import OpenAICompatibleChat
 from evals.cache import RunStore, digest
+from evals.model_cache import ModelCache
 from evals.questions import QUESTIONS, load
 from evals.report import REPORTS, Run, save, summarise
 from evals.runner import Meter, Paused, Runner
@@ -161,6 +162,7 @@ def main() -> None:
     parser.add_argument("--no-web", action="store_true", help="the agent without Web search")
     parser.add_argument("--model", help="the Groq model that writes Answers and queries")
     parser.add_argument("--judge-model", default=JUDGE_MODEL)
+    parser.add_argument("--no-model-cache", action="store_true", help="ask every model call afresh")
     parser.add_argument("--report-only", action="store_true", help="no model calls")
     parser.add_argument(
         "--database-url", default="postgresql+psycopg://localhost/filinglens_scores"
@@ -184,6 +186,7 @@ def main() -> None:
         update["web_search"] = False
     if arguments.model:
         update["groq_model"] = arguments.model
+    update["answer_cache"] = False  # every Answer measured must be made
     base = settings.model_copy(update=update)
 
     corpus = (HERE / "corpus.txt").read_text().split()
@@ -216,12 +219,16 @@ def main() -> None:
         _require_phoenix(base.tracing_endpoint)
         _create_database(base.database_url)
         meter = Meter()
-        providers = _providers(base, meter)
+        reuse = base.eval_model_cache and not arguments.no_model_cache
+        providers = _providers(base, meter, reuse)
         apps = {
             mode: create_app(base.model_copy(update=MODES[mode]), providers=providers)
             for mode in arguments.modes
         }
-        ingest(next(iter(apps.values())), download(corpus, folder / "pages"))
+        # Loading the corpus may reuse embeddings. Answering does not, so that one mode's
+        # Question embedding never makes the next mode look faster.
+        loading = real_providers(base, make_session_factory(base))
+        ingest(create_app(base, providers=loading), download(corpus, folder / "pages"))
         judge_chat = OpenAICompatibleChat(
             "Groq",
             base.groq_base_url,
@@ -250,13 +257,27 @@ def main() -> None:
         sys.exit(f"Paused: {paused}\nRun `make eval` again later to carry on.")
 
 
-def _providers(settings: Settings, meter: Meter) -> Providers:
+def _providers(settings: Settings, meter: Meter, reuse: bool) -> Providers:
     """Groq alone for every chat model, with no fallback, so no run mixes models."""
+    sessions = make_session_factory(settings)
+    cache = ModelCache(sessions, meter)
 
     def chat(task: Any) -> Any:
-        return groq_chat(settings, task, max_wait=MAX_WAIT, sleep=meter.sleep, on_usage=meter.add)
+        model = groq_chat(
+            settings,
+            task,
+            max_wait=MAX_WAIT,
+            sleep=meter.sleep,
+            on_usage=cache.used if reuse else meter.add,
+        )
+        if not reuse:
+            return model
+        name = settings.groq_small_model if task == "small" else settings.groq_model
+        limit = settings.max_small_tokens if task == "small" else settings.max_answer_tokens
+        return cache.wrap(model, f"{name} {task} {limit}")
 
-    providers = real_providers(settings, make_session_factory(settings))
+    fresh = settings.model_copy(update={"embedding_cache": False})
+    providers = real_providers(fresh, sessions)
     return meter.watch(
         replace(providers, chat=chat("answer"), sql_chat=chat("sql"), small_chat=chat("small"))
     )

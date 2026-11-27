@@ -56,6 +56,10 @@ shape an Answer, the corpus and the size of the SEC data. Changing any of these 
 run, so one scorecard never mixes two versions. Changing the evals alone keeps saved Answers:
 rewording a question asks it again, and changing its expected answer only judges it again.
 
+Eval runs never reuse a saved Answer. An identical prompt to the same model does reuse its
+earlier reply (`--no-model-cache` asks afresh), so a repeated run spends little of the free
+limit. Those Answers count their tokens but are left out of the latency scores.
+
 ### Fair comparison
 
 - Every mode uses the same Groq models, with **no fallback Provider**.

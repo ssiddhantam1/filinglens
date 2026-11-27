@@ -15,14 +15,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from app.db.models import DEFAULT_USER_ID, EvidenceRecord
-from app.evidence import (
-    Evidence,
-    Figure,
-    FilingLocation,
-    QueryLocation,
-    SourceLocation,
-    WebLocation,
-)
+from app.evidence import from_stored
 from app.number_check import check_figures
 from app.providers.base import (
     RATE_LIMITED,
@@ -58,12 +51,14 @@ class Meter:
 
     def __init__(self, sleep: Callable[[float], None] = time.sleep) -> None:
         self._sleep = sleep
+        self.retrying = False  # set while an attempt is being made again
         self.start()
 
     def start(self) -> None:
         self.tokens: dict[str, dict[str, int]] = {}
         self.waited = 0.0
         self.limited = False
+        self.reused = 0  # model replies taken from the cache
 
     def add(self, model: str, prompt: int, completion: int) -> None:
         used = self.tokens.setdefault(model, {"prompt": 0, "completion": 0})
@@ -175,6 +170,7 @@ class Runner:
             if attempt:
                 self._sleep(self._pause * 2)
             self._meter.start()
+            self._meter.retrying = attempt > 0
             try:
                 return work()
             except ProviderError as error:
@@ -205,7 +201,7 @@ class Runner:
             raise ProviderError(RERANK_SKIPPED)
         evidence = _evidence(app, uuid.UUID(done["answer_id"]))
         figures = check_figures(
-            done["content"], [_restored(e) for e in evidence], question.question
+            done["content"], [from_stored(**e) for e in evidence], question.question
         )
         return {
             "mode": mode,
@@ -217,6 +213,7 @@ class Runner:
             "figures": [{**asdict(f), "markers": list(f.markers)} for f in figures],
             "seconds": round(max(seconds, 0), 2),
             "tokens": self._meter.tokens,
+            "reused_replies": self._meter.reused,
             "trace_id": trace_id,
             "judgement": None,
         }
@@ -234,19 +231,6 @@ def _evidence(app: FastAPI, answer_id: uuid.UUID) -> list[dict[str, Any]]:
             {"kind": r.kind, "text": r.text, "location": r.location, "figures": r.figures}
             for r in records
         ]
-
-
-def _restored(item: Mapping[str, Any]) -> Evidence:
-    held = item["location"]
-    location: SourceLocation
-    if "filing_id" in held:
-        location = FilingLocation(**held)
-    elif "query" in held:
-        location = QueryLocation(**held)
-    else:
-        location = WebLocation(**held)
-    figures = tuple(Figure(**figure) for figure in item["figures"])
-    return Evidence(item["kind"], item["text"], location, figures=figures)
 
 
 def _say(line: str) -> None:

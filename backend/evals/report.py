@@ -42,7 +42,8 @@ claim counts against it.</dd>
 <dt>Figures verified</dt><dd>Share of an Answer's figures the Number check found in the cited \
 Evidence. Run the same way over every mode.</dd>
 <dt>Seconds and tokens</dt><dd>Per Answer, without time spent waiting out rate limits and \
-without the judge's tokens.</dd>
+without the judge's tokens. Answers that reused cached model replies count their tokens but are \
+left out of the seconds.</dd>
 </dl>"""
 STYLE = """\
 body{font:14px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:76rem;padding:0 1rem;\
@@ -111,7 +112,9 @@ def _totals(
     for name, _, _ in METRICS[:-2]:
         marks = [m for key in keys if (m := getattr(scored[key], name)) is not None]
         totals[name] = mean(marks) if marks else None
-    totals["seconds"] = median(records[k]["seconds"] for k in keys) if keys else None
+    # An Answer that reused model replies took no time of its own.
+    timed = [records[k]["seconds"] for k in keys if not records[k].get("reused_replies")]
+    totals["seconds"] = median(timed) if timed else None
     spent = [sum(sum(used.values()) for used in records[k]["tokens"].values()) for k in keys]
     totals["tokens"] = mean(spent) if spent else None
     return totals

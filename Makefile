@@ -1,8 +1,21 @@
-# Evals and traces. Needs Docker running (on a Mac without Docker Desktop: colima start).
+# The app, its database, evals and traces. `make up` starts Colima if that is what runs Docker.
 PHOENIX := docker compose --profile tracing
 LOCAL_PHOENIX := http://localhost:6006/v1/traces
 
-.PHONY: eval traces app-traced traces-stop
+.PHONY: up down db eval traces app-traced traces-stop
+
+# Starts Colima if it is installed and stopped, then builds and starts the app.
+up:
+	@if command -v colima >/dev/null && ! colima status >/dev/null 2>&1; then colima start; fi
+	docker compose up -d --build --wait
+
+# Stops the app and Phoenix. Everything stored is kept.
+down:
+	$(PHOENIX) stop
+
+# A SQL prompt on the app's database.
+db:
+	docker compose exec db psql -U filinglens -d filinglens
 
 # Scores dense, hybrid and agent on the Eval questions. Calls real Providers; stops at a free
 # limit and carries on when run again. Options: make eval ARGS="--only sec_4 web_2"

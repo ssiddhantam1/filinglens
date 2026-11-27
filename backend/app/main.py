@@ -10,6 +10,7 @@ from app import tracing
 from app.accounts.accounts import Accounts
 from app.accounts.sessions import SessionTokens
 from app.answering.answer import Answering
+from app.answering.cache import AnswerCache
 from app.answering.conversations import Conversations
 from app.answering.traces import Traces
 from app.api import auth, conversations, filings, health, questions, traces
@@ -68,8 +69,14 @@ def create_app(
         min_rerank_score=settings.min_rerank_score,
     )
     app.state.traces = Traces(app.state.sessions, settings.trace_retention_days)
+    app.state.answer_cache = AnswerCache(app.state.sessions, settings)
     app.state.answering = Answering(
-        app.state.sessions, app.state.retrieval, providers, settings, app.state.traces
+        app.state.sessions,
+        app.state.retrieval,
+        providers,
+        settings,
+        app.state.traces,
+        app.state.answer_cache,
     )
     app.state.conversations = Conversations(app.state.sessions)
     app.include_router(health.router)

@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.providers.base import ChatModel, Embedder, Reranker, WebSearcher
 from app.providers.budget import DailyBudget
-from app.providers.cloudflare import CloudflareAI
+from app.providers.cache import CachedEmbedder
+from app.providers.cloudflare import EMBED_MODEL, CloudflareAI
 from app.providers.llm import FallbackChat, OpenAICompatibleChat
 from app.providers.web import DdgsSearcher
 
@@ -90,8 +91,12 @@ def real_providers(
             )
         return FallbackChat(models)
 
+    embedder: Embedder = cloudflare
+    if settings.embedding_cache:
+        embedder = CachedEmbedder(cloudflare, sessions, EMBED_MODEL)
+
     return Providers(
-        embedder=cloudflare,
+        embedder=embedder,
         reranker=cloudflare,
         chat=with_fallback("answer"),
         sql_chat=with_fallback("sql"),

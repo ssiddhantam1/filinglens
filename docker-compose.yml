@@ -7,8 +7,11 @@ services:
     environment:
       POSTGRES_DB: filinglens
       POSTGRES_USER: filinglens
-      # The database is reachable only by the other containers.
       POSTGRES_PASSWORD: filinglens
+    ports:
+      # For a database viewer on this computer only. Its password is the one above, so never
+      # publish this port on another address.
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck:
