@@ -70,6 +70,8 @@ services:
       # Nothing leaves this computer: no usage reports, no fonts or scripts from elsewhere.
       PHOENIX_TELEMETRY_ENABLED: "false"
       PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
+      # No login: the port below is open to this computer only. See README to turn it on.
+      PHOENIX_ENABLE_AUTH: "false"
     ports:
       - "127.0.0.1:${PHOENIX_PORT:-6006}:6006"
     volumes:

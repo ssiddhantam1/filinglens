@@ -24,6 +24,14 @@ The **Traces** screen shows how each saved Answer was made: every step on a time
 
 `make eval` scores the dense baseline, hybrid retrieval and the agent on 46 questions, and writes an HTML scorecard ([how it works](backend/evals/README.md)). Each step of each Answer is logged to `traces/trace.jsonl` in the data folder, without Question or Answer text. For a visual view, Arize Phoenix runs locally as an optional service that is off by default: `make app-traced` runs the app sending to it, http://localhost:6006 shows the traces, and `make traces-stop` stops it.
 
+### Phoenix login
+
+Phoenix runs **without a login**. Its port is bound to 127.0.0.1, so other computers cannot reach it, but any program on this one can read the traces, which hold your Questions and Filing text. To turn the login on:
+
+1. In `docker-compose.yml`, set `PHOENIX_ENABLE_AUTH: "true"` and add `PHOENIX_SECRET` with a long random value of your own (Phoenix refuses weak ones). Keep it out of git.
+2. Run `make traces`, sign in at http://localhost:6006 as `admin@localhost` with the password `admin`, and change the password.
+3. Create a system API key in Phoenix's settings and add `OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer%20<key>` to `.env`, which the app reads in Docker. For `make eval`, set the same variable in your shell.
+
 ## Setup without Docker
 
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node and PostgreSQL 17.

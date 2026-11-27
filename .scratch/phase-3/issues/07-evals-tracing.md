@@ -16,6 +16,6 @@
 Open:
 
 - The full run. Only a few Questions have been run; 46 Questions in three modes take several days of Groq's free limit.
-- Phoenix 22 asks for a login by default in Docker and refuses spans until one is set up or turned off. Waiting for the owner's choice, so scorecard trace links are not yet verified.
+- Phoenix runs without a login, the owner's choice on 2026-11-27. The README says how to turn it on; those steps have not been tried.
 - Response caching is being designed separately.
 - At the merge with `dev`: migration 0008 may need renumbering.
