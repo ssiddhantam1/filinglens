@@ -5,6 +5,18 @@ export type Filing = {
   job_id: string;
 };
 
+export type Chunk = {
+  id: string;
+  kind: "text" | "table";
+  text: string;
+  page: number;
+  tokens: number; // an estimate
+};
+
+export async function listChunks(filingId: string): Promise<Chunk[]> {
+  return (await checked(await fetch(`/api/filings/${filingId}/chunks`))).json();
+}
+
 export type Evidence = { text: string } & (
   | {
       kind: "passage" | "table_row";

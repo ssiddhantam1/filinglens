@@ -15,9 +15,11 @@ type Open = { view: number; id?: string };
 export function Workspace({
   pollMs,
   onTrace,
+  onChunks,
 }: {
   pollMs: number;
   onTrace: (answerId: string) => void;
+  onChunks: (filingId: string) => void;
 }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>();
   const [open, setOpen] = useState<Open>({ view: 0 });
@@ -119,7 +121,7 @@ export function Workspace({
           onOpen={show}
           onDelete={remove}
         />
-        <Filings pollMs={pollMs} onReady={setReady} />
+        <Filings pollMs={pollMs} onReady={setReady} onChunks={onChunks} />
       </div>
       <Chat
         key={open.view}

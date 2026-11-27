@@ -3,18 +3,30 @@ import { useEffect, useState } from "react";
 
 import { type Account, currentAccount, onSessionEnd, signOut } from "./api";
 import { Brand } from "./Brand";
+import { Chunks } from "./Chunks";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 import { SignIn } from "./SignIn";
 import { Traces } from "./Traces";
 import { Workspace } from "./Workspace";
 
+type Screen =
+  | { name: "research" }
+  | { name: "traces"; answerId?: string } // opened at one Answer's, if named
+  | { name: "chunks"; filingId?: string };
+
+const SCREENS = [
+  ["research", "Research"],
+  ["chunks", "Chunks"],
+  ["traces", "Traces"],
+] as const;
+
 export function App({ pollMs = 1500 }: { pollMs?: number }) {
   // undefined until the server has said whether anyone is signed in
   const [account, setAccount] = useState<Account | null>();
   const [error, setError] = useState("");
-  // null: the research screen. Otherwise the traces, opened at one Answer's if named.
-  const [traces, setTraces] = useState<{ answerId?: string } | null>(null);
+  const [screen, setScreen] = useState<Screen>({ name: "research" });
+  const research = screen.name === "research";
 
   useEffect(() => {
     onSessionEnd(() => setAccount(null));
@@ -26,7 +38,7 @@ export function App({ pollMs = 1500 }: { pollMs?: number }) {
     try {
       await signOut();
       setAccount(null);
-      setTraces(null);
+      setScreen({ name: "research" });
     } catch (reason) {
       setError((reason as Error).message);
     }
@@ -39,24 +51,18 @@ export function App({ pollMs = 1500 }: { pollMs?: number }) {
           <Brand />
           {account && (
             <nav aria-label="Screens" className="flex gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-current={!traces}
-                className={cn(!traces && "bg-accent text-primary")}
-                onClick={() => setTraces(null)}
-              >
-                Research
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-current={!!traces}
-                className={cn(traces && "bg-accent text-primary")}
-                onClick={() => !traces && setTraces({})}
-              >
-                Traces
-              </Button>
+              {SCREENS.map(([name, label]) => (
+                <Button
+                  key={name}
+                  variant="ghost"
+                  size="sm"
+                  aria-current={screen.name === name}
+                  className={cn(screen.name === name && "bg-accent text-primary")}
+                  onClick={() => screen.name !== name && setScreen({ name } as Screen)}
+                >
+                  {label}
+                </Button>
+              ))}
             </nav>
           )}
           <p className="mr-auto hidden text-xs text-muted-foreground lg:block">
@@ -88,19 +94,21 @@ export function App({ pollMs = 1500 }: { pollMs?: number }) {
       <main className="flex min-h-0 flex-1 flex-col">
         {account === null && <SignIn onSignedIn={setAccount} />}
         {account && (
-          // Kept while the traces show, so the Conversation on screen is not lost.
+          // Kept while another screen shows, so the Conversation on screen is not lost.
           <div
-            hidden={!!traces}
-            className={cn("min-h-0 flex-1 flex-col", traces ? "hidden" : "flex")}
+            hidden={!research}
+            className={cn("min-h-0 flex-1 flex-col", research ? "flex" : "hidden")}
           >
             <Workspace
               key={account.id}
               pollMs={pollMs}
-              onTrace={(answerId) => setTraces({ answerId })}
+              onTrace={(answerId) => setScreen({ name: "traces", answerId })}
+              onChunks={(filingId) => setScreen({ name: "chunks", filingId })}
             />
           </div>
         )}
-        {account && traces && <Traces answerId={traces.answerId} />}
+        {account && screen.name === "traces" && <Traces answerId={screen.answerId} />}
+        {account && screen.name === "chunks" && <Chunks filingId={screen.filingId} />}
       </main>
     </div>
   );

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.api.users import current_user
 from app.db.models import Filing, IngestionJob, User
 from app.db.session import make_session_factory
+from app.ingestion.blocks import TextBlock
 from app.main import create_app
 from tests.fakes import PDF_BYTES, FakeParser, fake_providers, signed_in
 
@@ -46,6 +47,7 @@ def test_a_finished_job_leaves_chunks_with_page_and_bounding_box(settings):
             "text": "Net sales rose.",
             "page": 1,
             "bbox": [1, 2, 3, 4],
+            "tokens": 4,
         }
     ]
 
@@ -150,3 +152,13 @@ def test_the_uploaded_pdf_can_be_opened_only_by_its_owner(settings):
         session.add(other)
     cast(FastAPI, client.app).dependency_overrides[current_user] = lambda: other.id
     assert client.get(f"/filings/{filing_id}/file").status_code == 404
+
+
+def test_each_chunk_says_its_type_and_roughly_how_many_tokens_it_holds(settings):
+    parser = FakeParser([TextBlock("Net sales rose sharply.", page=2, bbox=(1, 2, 3, 4))])
+    client = client_for(settings, parser)
+    filing_id = upload(client).json()["filing_id"]
+
+    [chunk] = client.get(f"/filings/{filing_id}/chunks").json()
+
+    assert (chunk["kind"], chunk["page"], chunk["tokens"]) == ("text", 2, 6)  # 23 characters

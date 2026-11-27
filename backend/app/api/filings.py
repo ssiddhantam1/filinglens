@@ -5,13 +5,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.users import CurrentUser
 from app.db.models import ChunkRecord, Filing, IngestionJob
+from app.ingestion.chunking import estimate_tokens
 from app.ingestion.jobs import run_ingestion
 
 router = APIRouter()
@@ -48,6 +49,12 @@ class ChunkOut(BaseModel):
     text: str
     page: int
     bbox: list[float]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def tokens(self) -> int:
+        """An estimate, the same one that decided where this Chunk ends."""
+        return estimate_tokens(self.text)
 
 
 @router.post("/filings", status_code=202, response_model=JobStarted)

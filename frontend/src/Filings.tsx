@@ -30,9 +30,11 @@ function summary(filings: Filing[]) {
 export function Filings({
   pollMs,
   onReady,
+  onChunks,
 }: {
   pollMs: number;
   onReady?: (names: string[]) => void;
+  onChunks: (filingId: string) => void;
 }) {
   const [filings, setFilings] = useState<Filing[]>([]);
   const [error, setError] = useState("");
@@ -104,6 +106,15 @@ export function Filings({
               <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
                 <span className="max-w-full break-words">{filing.name}</span>
                 <Badge variant={TONES[filing.status]}>{LABELS[filing.status]}</Badge>
+                {filing.status === "done" && (
+                  <button
+                    aria-label={`View chunks of ${filing.name}`}
+                    className="cursor-pointer rounded text-xs font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => onChunks(filing.id)}
+                  >
+                    View chunks
+                  </button>
+                )}
                 {filing.status === "failed" && (
                   <FailureReason key={filing.job_id} id={filing.job_id} />
                 )}

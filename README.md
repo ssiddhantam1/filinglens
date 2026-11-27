@@ -18,6 +18,10 @@ For SEC financial data (see [The agent](#the-agent)), put a quarter's ZIP in `da
 docker compose run --rm -v ./data/sec:/downloads:ro api python -m app.tablequery.load /downloads/2018q1.zip
 ```
 
+## Chunks
+
+The **Chunks** screen lists the pieces each Filing was split into, with their page, type, estimated tokens and text. Search or filter them, and open a Chunk's page in the PDF. **View chunks** in the Filings panel opens one Filing's.
+
 ## Evals and traces
 
 The **Traces** screen shows how each saved Answer was made: every step on a time line, with its model, tokens, Evidence found, SQL query and errors. **View trace** under an Answer opens it. It needs nothing extra.
