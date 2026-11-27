@@ -71,7 +71,8 @@ export function EvidencePanel({
           key={page}
           title={sourceLabel(citation)}
           src={`${page}&view=FitH&toolbar=0&navpanes=0`}
-          className="min-h-[55dvh] w-full flex-1 rounded-lg border border-border"
+          // Shaped like a US Letter page, as filings are, so no empty space is left under it.
+          className="aspect-[612/792] w-full shrink-0 rounded-lg border border-border"
         />
       )}
       {/* Folded away under the page; open where the text is all there is to see. */}
