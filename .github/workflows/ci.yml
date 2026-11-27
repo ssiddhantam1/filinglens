@@ -50,6 +50,8 @@ jobs:
 
   compose:
     runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-only-password # a throwaway database
     steps:
       - uses: actions/checkout@v7
       - run: docker compose up --build --wait --wait-timeout 300

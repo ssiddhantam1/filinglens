@@ -4,6 +4,7 @@ from pathlib import Path
 from app.core.config import Settings
 
 ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
+COMPOSE_ONLY = {"postgres_password"}  # read by docker-compose.yml, not by the app
 
 
 def test_env_example_lists_every_setting():
@@ -13,4 +14,4 @@ def test_env_example_lists_every_setting():
         if re.match(r"(# )?[A-Z_]+=", line)
     }
 
-    assert listed == set(Settings.model_fields)
+    assert listed == set(Settings.model_fields) | COMPOSE_ONLY

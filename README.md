@@ -10,11 +10,17 @@ A research assistant over public-company filings, with every claim traced to its
 
 Needs Docker with the Compose and Buildx plugins. On a Mac without Docker Desktop: `brew install colima docker docker-compose docker-buildx`, follow Homebrew's note about `cliPluginsExtraDirs`, then run `colima start`.
 
+Copy the settings file, then set `POSTGRES_PASSWORD` in `.env` to a long random value (`openssl rand -hex 24` makes one):
+
+```bash
+cp .env.example .env
+```
+
 ```bash
 docker compose up --build
 ```
 
-Open http://localhost:8080 (set `WEB_PORT` for another port) and create an account. The first account holds a small sample corpus: pages of Entergy's annual reports ([source and licence](sample/README.md)). To ask Questions, copy `.env.example` to `.env`, add your Provider keys and start again. The first build downloads a few GB, and the first upload downloads Docling's layout models.
+Open http://localhost:8080 (set `WEB_PORT` for another port) and create an account. The first account holds a small sample corpus: pages of Entergy's annual reports ([source and licence](sample/README.md)). To ask Questions, add your Provider keys to `.env` and start again. The first build downloads a few GB, and the first upload downloads Docling's layout models.
 
 For SEC financial data (see [The agent](#the-agent)), put a quarter's ZIP in `data/sec/` and run:
 
@@ -26,7 +32,9 @@ docker compose run --rm -v ./data/sec:/downloads:ro api python -m app.tablequery
 
 `make up` starts the app (and Colima, if that runs your Docker); `make down` stops it and keeps everything stored. `make db` opens a SQL prompt on the app's database.
 
-A database viewer such as DBeaver can connect with PostgreSQL to host `127.0.0.1`, port `5433` (or `DB_PORT`), database `filinglens`, user `filinglens`. The password is `POSTGRES_PASSWORD` in `docker-compose.yml`. The port is open to this computer only; any program on it can use that password, so never publish the port on another address.
+A database viewer such as DBeaver can connect with PostgreSQL to host `127.0.0.1`, port `5433` (or `DB_PORT`), database `filinglens`, user `filinglens`. The password is `POSTGRES_PASSWORD` in your `.env`. The port is open to this computer only; never publish it on another address.
+
+To change the password of an existing database, change it inside Postgres first (`make db`, then `\password filinglens`), put the same value in `.env`, and run `make up`.
 
 The SEC data is a DuckDB file. For a viewer, copy it out of the app and open the copy read-only with DBeaver's DuckDB driver:
 
