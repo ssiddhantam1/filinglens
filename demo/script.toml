@@ -95,7 +95,7 @@ say = [
 ]
 
 [video]
-speed = 1.25  # the finished video, narration included, plays this much faster
+speed = 1.5625  # the finished video, narration included, plays this much faster
 
 [gif]
 scene = "filing"  # its last seconds: the cited page opening

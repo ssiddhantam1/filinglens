@@ -1,6 +1,6 @@
 # Demo video
 
-One command records the running app, narrates it, and edits a 1440p video of about two minutes,
+One command records the running app, narrates it, and edits a 1440p video of just under two minutes,
 with captions, plus a 10-second GIF. Nothing is recorded or edited by hand.
 
 It plays: the problem, the front page, uploading a Filing and its Chunks, a Filing Question, an SEC
