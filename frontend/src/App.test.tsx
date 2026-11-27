@@ -332,6 +332,27 @@ describe("Questions", () => {
     expect(screen.queryByRole("list", { name: "Checks" })).not.toBeInTheDocument();
   });
 
+  it("copies a finished Answer as plain text with its Citation numbers", async () => {
+    const user = userEvent.setup();
+    server({
+      answer: finished(
+        "## Sales\n\n**Sales** were *about* 1,540 [1].\n\n* Up \\(2 \\times 5\\)%",
+        evidence,
+        { figures: [{ text: "1,540", status: "unverified" }] },
+      ),
+    });
+    render(<App />);
+    await user.type(await screen.findByLabelText("Question"), "Sales?");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+
+    await user.click(await screen.findByRole("button", { name: "Copy answer" }));
+
+    expect(await navigator.clipboard.readText()).toBe(
+      "Sales\n\nSales were about 1,540 [1].\n\n- Up 2 × 5%",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Copied");
+  });
+
   it("sets web searches apart in the steps", async () => {
     server({
       answer:

@@ -12,6 +12,21 @@ export function readable(text: string) {
   );
 }
 
+/** The Answer as plain text for the clipboard: no Markdown symbols, Citations kept as [n]. */
+export function asText(answer: string) {
+  return readable(answer)
+    .replace(/^[ \t]*```.*$/gm, "")
+    .replace(/^#{1,6}[ \t]+/gm, "")
+    .replace(/^([ \t]*)[*+][ \t]+/gm, "$1- ")
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(?<![\\\w*])\*(?=\S)([^*\n]*[^*\s\\])\*(?![\w*])/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\\([\\*_+\-#[\]()])/g, "$1")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 const block = (body: string) =>
   // An escaped bracket around a number is a Citation, not a formula.
   /^\s*\d{1,3}\s*$/.test(body) ? `[${body.trim()}]` : `\n\n${plain(body)}\n\n`;

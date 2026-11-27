@@ -5,6 +5,7 @@ import { AnswerText } from "./AnswerText";
 import { askQuestion, type Checks, type Citation, readConversation, Refused } from "./api";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
+import { CopyButton } from "./CopyButton";
 import { Input } from "./components/ui/input";
 import { bySource, EvidencePanel, sourceLabel } from "./Evidence";
 import { Flags } from "./Flags";
@@ -255,6 +256,7 @@ function Answer({
           )}
         </Card>
       )}
+      {finished && answer && <CopyButton answer={answer} />}
       {error &&
         (limited ? (
           <div
