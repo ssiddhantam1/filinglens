@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 
 import { type Citation, filingPageUrl } from "./api";
 import { Button } from "./components/ui/button";
@@ -37,6 +37,10 @@ export function EvidencePanel({
     );
   }
   const { marker, evidence } = citation;
+  const page =
+    (evidence.kind === "passage" || evidence.kind === "table_row") && wide()
+      ? filingPageUrl(evidence.location.filing_id, evidence.location.page)
+      : undefined;
   return (
     <aside
       aria-label={`Evidence ${marker}`}
@@ -61,26 +65,30 @@ export function EvidencePanel({
           <X aria-hidden />
         </Button>
       </div>
-      {(evidence.kind === "passage" || evidence.kind === "table_row") && wide() && (
+      {page && (
         <iframe
           // A new frame for each page: changing only the fragment would not turn the page.
-          key={filingPageUrl(evidence.location.filing_id, evidence.location.page)}
-          title={`${evidence.location.filing_name}, page ${evidence.location.page}`}
-          src={`${filingPageUrl(evidence.location.filing_id, evidence.location.page)}&view=FitH&toolbar=0&navpanes=0`}
-          className="min-h-[55dvh] w-full shrink-0 rounded-lg border border-border"
+          key={page}
+          title={sourceLabel(citation)}
+          src={`${page}&view=FitH&toolbar=0&navpanes=0`}
+          className="min-h-[55dvh] w-full flex-1 rounded-lg border border-border"
         />
       )}
-      <h2 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
-        Cited evidence
-      </h2>
-      <blockquote
-        className={cn(
-          "shrink-0 rounded-r-lg border-l-4 px-3 py-2 break-words whitespace-pre-wrap",
-          evidence.kind === "web" ? "border-web bg-web/10" : "border-highlight bg-highlight/10",
-        )}
-      >
-        {evidence.kind === "query_row" ? evidence.text.split(" | ").join("\n") : evidence.text}
-      </blockquote>
+      {/* Folded away under the page; open where the text is all there is to see. */}
+      <details key={marker} open={!page} className="group shrink-0">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md py-1 text-xs font-bold tracking-wide text-muted-foreground uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          Cited evidence
+          <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
+        </summary>
+        <blockquote
+          className={cn(
+            "mt-2 max-h-48 overflow-y-auto rounded-r-lg border-l-4 px-3 py-2 break-words whitespace-pre-wrap",
+            evidence.kind === "web" ? "border-web bg-web/10" : "border-highlight bg-highlight/10",
+          )}
+        >
+          {evidence.kind === "query_row" ? evidence.text.split(" | ").join("\n") : evidence.text}
+        </blockquote>
+      </details>
     </aside>
   );
 }

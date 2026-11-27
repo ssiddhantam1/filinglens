@@ -291,6 +291,24 @@ describe("Questions", () => {
     expect(screen.queryByRole("complementary", { name: "Evidence 2" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["folds the cited text away under a Filing page", true, false],
+    ["shows the cited text where there is no page viewer", false, true],
+  ])("%s", async (_, wide, open) => {
+    vi.stubGlobal("matchMedia", () => ({ matches: wide }));
+    server({ answer });
+    render(<App />);
+    await ask("What were hardware sales?");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Citation 2" }));
+
+    const text = screen.getByRole("complementary", { name: "Evidence 2" });
+    const folded = text.querySelector("details")!;
+    expect(folded.open).toBe(open);
+    await userEvent.click(within(text).getByText("Cited evidence"));
+    expect(folded.open).toBe(!open);
+  });
+
   it("suggests a Question only when its sample Filing is ready", async () => {
     const sample = { id: "f1", name: "ETR-2017-page_26.pdf", job_id: "j1", status: "done" };
     const fetch = server({ filings: [[sample]], answer });
