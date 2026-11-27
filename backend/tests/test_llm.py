@@ -147,6 +147,15 @@ def test_reports_failure_when_every_provider_refuses():
     )
 
 
+def test_a_busy_service_is_reported_in_plain_words():
+    model = FallbackChat([chat("Gemini", lambda _: httpx.Response(503))])
+
+    with pytest.raises(ProviderError) as refused:
+        list(model.stream(QUESTION))
+
+    assert str(refused.value) == "The AI models are busy right now. Please try again later."
+
+
 def test_an_error_inside_a_started_stream_is_not_retried_elsewhere():
     def broken(_):
         said = {"choices": [{"delta": {"content": "Half"}}]}

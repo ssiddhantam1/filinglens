@@ -15,6 +15,9 @@ RATE_LIMITED = (
 )
 
 
+BUSY = "The AI models are busy right now. Please try again later."
+
+
 class BudgetExhausted(ProviderError):
     """Today's free Budget is used up."""
 

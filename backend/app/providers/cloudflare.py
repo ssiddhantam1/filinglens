@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from app.providers.base import RATE_LIMITED, BudgetExhausted, ProviderError
+from app.providers.base import BUSY, RATE_LIMITED, BudgetExhausted, ProviderError
 from app.providers.budget import DailyBudget
 
 EMBED_MODEL = "@cf/baai/bge-m3"
@@ -79,6 +79,8 @@ class CloudflareAI:
                 break
         if failure == "status 429":
             raise ProviderError(RATE_LIMITED)
+        if failure == "status 503":
+            raise ProviderError(BUSY)
         raise ProviderError(f"Cloudflare Workers AI failed ({failure}).")
 
 

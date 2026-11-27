@@ -6,7 +6,7 @@
 
 **Status:** resolved
 
-- [x] A rate-limited model or search says to try again later
+- [x] A rate-limited or busy model or search says to try again later
 - [x] A Question about the present searches the web as well as the Filings, even when the router is unavailable
 - [x] Answers render Markdown with Citations as buttons, and load or link nothing the model names
 

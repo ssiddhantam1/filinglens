@@ -83,6 +83,13 @@ def test_a_service_that_stays_rate_limited_is_reported_in_plain_words(settings):
         adapter(settings, server).embed(["hello"])
 
 
+def test_a_service_that_stays_busy_is_reported_in_plain_words(settings):
+    server = FakeCloudflare(*[httpx.Response(503) for _ in range(10)])
+
+    with pytest.raises(ProviderError, match="busy.*try again later"):
+        adapter(settings, server).embed(["hello"])
+
+
 def test_gives_up_after_repeated_failures(settings):
     server = FakeCloudflare(*[httpx.Response(500) for _ in range(10)])
 
