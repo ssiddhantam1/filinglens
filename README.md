@@ -2,7 +2,9 @@
 
 A research assistant over public-company filings, with every claim traced to its source.
 
-![FilingLens opening the page a figure came from](docs/demo.gif)
+[![FilingLens opening the page a figure came from](docs/demo.gif)](../../releases/download/demo/filinglens-demo.mp4)
+
+**[Watch the demo video (under 2 minutes)](../../releases/download/demo/filinglens-demo.mp4)**
 
 ## Quick start with Docker
 
