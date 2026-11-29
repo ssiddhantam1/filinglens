@@ -293,3 +293,14 @@ def test_expired_answers_are_removed_when_the_app_starts(settings):
 
     with signed_in(create_app(settings, providers=fake_providers())):
         assert kept(settings) == 0
+
+
+def test_a_vector_holding_a_whole_number_is_kept(settings):
+    class Whole(FakeEmbedder):
+        def embed(self, texts):
+            return [[0, 0.5, 1] for _ in texts]  # as JSON gives 0 and 1
+
+    embedder = CachedEmbedder(Whole(), make_session_factory(settings), "model-a")
+
+    assert embedder.embed(["net sales", "revenue"]) == [[0.0, 0.5, 1.0]] * 2
+    assert embedder.embed(["net sales"]) == [[0.0, 0.5, 1.0]]

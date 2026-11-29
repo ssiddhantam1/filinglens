@@ -32,7 +32,11 @@ class CachedEmbedder:
                 tracing.note(span, given={"model": self._model, "texts": list(texts)})
                 tracing.note(span, made={"vectors": len(texts), "sent to the Provider": 0})
         else:
-            vectors = self._inner.embed(list(missing.values()))
+            # A whole number arrives from JSON as an int, which cannot be stored among floats.
+            vectors = [
+                [float(value) for value in vector]
+                for vector in self._inner.embed(list(missing.values()))
+            ]
             made = dict(zip(missing, vectors, strict=True))
             found |= made
             with self._sessions.begin() as session:
