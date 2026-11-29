@@ -34,10 +34,16 @@ def numbers(text: str) -> list[float]:
     return [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
 
 
+def _plain(text: str) -> str:
+    """Models write names with typographic hyphens and unbreakable spaces."""
+    text = re.sub(r"[\u2010-\u2015\u2212]", "-", text)
+    return " ".join(text.split()).lower()
+
+
 def matches_exactly(question: Question, answer: str) -> bool | None:
     """Whether the Answer states an accepted value the Question did not give, or the name."""
     if question.phrases:
-        return any(phrase.lower() in answer.lower() for phrase in question.phrases)
+        return any(_plain(phrase) in _plain(answer) for phrase in question.phrases)
     if not question.answers:
         return None
     tolerance = STATED if question.type == "lookup" else ROUNDING

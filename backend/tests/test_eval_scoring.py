@@ -141,3 +141,11 @@ def test_the_number_check_rate_counts_verified_and_calculated_figures():
 
     assert figure_rates(figures) == (0.25, 0.5)  # verified, verified or calculated
     assert figure_rates([]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["It is Lip‑Bu Tan [1].", "It is Lip‐Bu Tan.", "It is Lip–Bu Tan."],
+)
+def test_a_name_written_with_typographic_hyphens_and_spaces_still_matches(answer):
+    assert matches_exactly(question("current", phrases=("Lip-Bu Tan",)), answer)
