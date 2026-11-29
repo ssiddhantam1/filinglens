@@ -2,10 +2,38 @@
 
 A research assistant over public-company filings, with every claim traced to its source.
 
-
-
 https://github.com/user-attachments/assets/2d3d28b2-3755-42b1-ab44-d2afec42e7c9
 
+## Eval results
+
+30 questions, five of each type, asked on 27 and 28 November 2026. **Hybrid** is hybrid retrieval followed by one answer; **Agent** adds routing, SEC data, web search and checks. Both used the same Groq models: `gpt-oss-120b` for answers and `gpt-oss-20b` for routing, grading and checks. A different model, `qwen3.8-27b`, judged them.
+
+| Questions answered correctly | Hybrid  | Agent   |
+| ---------------------------- | ------- | ------- |
+| Filing lookups               | 5 / 5   | 4 / 5   |
+| Calculations                 | 4 / 5   | 4 / 5   |
+| Multi-step (two pages)       | 4 / 5   | 4 / 5   |
+| SEC financial data           | 0 / 5   | 5 / 5   |
+| Current facts (web)          | 0 / 5   | 5 / 5   |
+| Unanswerable                 | 5 / 5   | 5 / 5   |
+| **All 30**                   | **60%** | **90%** |
+
+| Other scores                     | Hybrid | Agent |
+| -------------------------------- | ------ | ----- |
+| Expected source retrieved        | 56%    | 96%   |
+| Claims supported by the evidence | 100%   | 100%  |
+| Claims citing their support      | 97%    | 95%   |
+| Median seconds per answer        | 1.6    | 6.2   |
+| Mean tokens per answer           | 1,895  | 6,955 |
+
+How to read these:
+
+- **The agent's lead comes from SEC data and web questions**, which the hybrid path cannot reach. On the 15 questions answered from filings, hybrid did slightly better: 13 against 12.
+- **A stricter count puts the agent at 87%.** Asked for a company's income in 2031, it replied with a greeting, and the judge accepted that as "does not know".
+- It is a small set, so one question moves a score by 3 points. The dense baseline was not run, to save the free model limit.
+- Correct means the judge agrees and, where a number or name is expected, the answer states it. Current facts are as of 27 November 2026.
+
+The [scorecard](backend/evals/reports/2026-11-28-508e295-438be40d797f.html) (download it to view) lists every question and answer. [How the evals work](backend/evals/README.md).
 
 ## Quick start with Docker
 
